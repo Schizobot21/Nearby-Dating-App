@@ -15,8 +15,17 @@ data class AppSessionEntity(
     val activeUsername: String? = null,
     val onboardingComplete: Boolean = false,
     val glowIntensity: Float = 0.85f,
-    val darkMode: Boolean = true
-)
+    val darkMode: Boolean = true,
+    val termsAccepted: Boolean = false,
+    val termsVersion: String = "1.0",
+    val termsAcceptedAt: Long = 0L,
+    val analyticsOptIn: Boolean = false,
+    val crashDiagnosticsOptIn: Boolean = true,
+    val membershipTier: String = "NONE", // "NONE", "MONTHLY", "ANNUAL"
+    val onlyVisibleToPaidMembers: Boolean = false
+) {
+    val isPaidMember: Boolean get() = membershipTier != "NONE"
+}
 
 @Entity(tableName = "user_accounts")
 data class UserAccountEntity(
@@ -115,6 +124,7 @@ data class MatchMessageEntity(
     val profileId: String,
     val fromUser: Boolean,
     val content: String,
+    val imageUri: String? = null,
     val isRead: Boolean = true,
     val timestamp: Long = System.currentTimeMillis()
 )
@@ -137,6 +147,7 @@ data class PulsePostEntity(
     val likeCount: Int = 0,
     val savedByUser: Boolean = false,
     val shareCount: Int = 0,
+    val giftCoinTotal: Int = 0,
     val isVod: Boolean = false,
     val vodDurationSec: Int = 0,
     val timestamp: Long = System.currentTimeMillis()
@@ -168,6 +179,7 @@ data class GalleryPhotoEntity(
     val caption: String = "",
     val likedByUser: Boolean = false,
     val likeCount: Int = 0,
+    val giftCoinTotal: Int = 0,
     val timestamp: Long = System.currentTimeMillis()
 )
 
@@ -211,12 +223,18 @@ data class LiveStreamEntity(
     val title: String,
     val category: String,
     val isLive: Boolean = true,
+    val isPrivate: Boolean = false,
+    val allowedViewerIdsCsv: String = "",
     val viewerCount: Int = 1,
     val peakViewers: Int = 1,
+    val giftCoinTotal: Int = 0,
     val startedAt: Long = System.currentTimeMillis(),
     val endedAt: Long? = null,
     val savedAsVodPostId: String? = null
-)
+) {
+    fun allowedViewerIds(): List<String> =
+        allowedViewerIdsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+}
 
 @Entity(tableName = "live_chat_messages")
 data class LiveChatMessageEntity(

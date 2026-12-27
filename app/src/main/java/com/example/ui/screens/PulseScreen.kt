@@ -38,12 +38,16 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Sensors
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -88,14 +92,20 @@ import com.example.ui.components.Cyber3DIconButton
 import com.example.ui.components.CyberImageBackdrop
 import com.example.ui.components.CyberSkeletonCard
 import com.example.ui.components.neonGlowBorder
+import com.example.data.model.MonetizationCatalog
+import com.example.data.model.NearbyCatalog
+import com.example.data.model.RevenueShareCalculator
+import com.example.ui.theme.CyberMint
 import com.example.ui.theme.CyberVoid
 import com.example.ui.theme.LaserCrimson
+import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonMagenta
 import com.example.viewmodel.SocialDataState
 
 private enum class PulseFilter(val label: String) {
     ALL("All"),
+    TRENDING("Trending"),
     FOLLOWING("Following"),
     VODS("VODs"),
     SAVED("Saved")
@@ -118,6 +128,12 @@ fun PulseScreen(
     onAddPostComment: (postId: String, text: String) -> Unit,
     onToggleFollow: (profileId: String, name: String, handle: String) -> Unit,
     onMarkNotificationsRead: () -> Unit,
+    coinBalance: Int = 0,
+    userInterests: List<String> = emptyList(),
+    subscribedCreatorIds: Set<String> = emptySet(),
+    onOpenWallet: () -> Unit = {},
+    onGiftPost: (PulsePostEntity) -> Unit = {},
+    onSubscribeCreator: (creatorId: String, name: String, handle: String) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -130,12 +146,26 @@ fun PulseScreen(
     val filteredPosts = remember(socialState.posts, socialState.follows, activeFilter) {
         when (activeFilter) {
             PulseFilter.ALL -> socialState.posts
+            PulseFilter.TRENDING -> socialState.posts.sortedByDescending {
+                it.giftCoinTotal * 3 + it.likeCount + it.shareCount * 2
+            }
             PulseFilter.FOLLOWING -> socialState.posts.filter {
                 it.authorId == "me" || socialState.isFollowing(it.authorId)
             }
             PulseFilter.VODS -> socialState.posts.filter { it.isVod || it.mediaType == "VOD" }
             PulseFilter.SAVED -> socialState.posts.filter { it.savedByUser }
         }
+    }
+
+    val suggestedCreators = remember(userInterests) {
+        val userSet = userInterests.map { it.lowercase() }.toSet()
+        NearbyCatalog.demoProfiles
+            .map { profile ->
+                val shared = profile.interests.count { it.lowercase() in userSet }
+                profile to shared
+            }
+            .sortedByDescending { it.second }
+            .take(6)
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -164,6 +194,36 @@ fun PulseScreen(
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+
+                // Coin Wallet Pill
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = NeonAmber.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, NeonAmber.copy(alpha = 0.8f)),
+                    onClick = onOpenWallet,
+                    modifier = Modifier
+                        .padding(end = 4.dp)
+                        .testTag("pulse_wallet_pill")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MonetizationOn,
+                            contentDescription = "Open wallet",
+                            tint = NeonAmber,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "%,d".format(coinBalance),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = NeonAmber,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
                 }
 
                 // Notifications bell
@@ -230,6 +290,17 @@ fun PulseScreen(
                         )
                     }
 
+                    // Suggested Creators based on shared interests
+                    item(key = "suggested_creators") {
+                        SuggestedCreatorsStrip(
+                            creators = suggestedCreators,
+                            isFollowing = { socialState.isFollowing(it) },
+                            subscribedCreatorIds = subscribedCreatorIds,
+                            onToggleFollow = onToggleFollow,
+                            onSubscribe = onSubscribeCreator
+                        )
+                    }
+
                     // Filter Chips + Create Post 3D Trigger
                     item(key = "filter_and_compose") {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -282,6 +353,7 @@ fun PulseScreen(
                                     Text("No posts here yet", style = MaterialTheme.typography.titleMedium)
                                     Text(
                                         text = when (activeFilter) {
+                                            PulseFilter.TRENDING -> "Send gifts or like posts to push them to Trending!"
                                             PulseFilter.FOLLOWING -> "Follow creators on Pulse or Discover to fill this tab."
                                             PulseFilter.VODS -> "End a live stream and its VOD replay lands right here."
                                             PulseFilter.SAVED -> "Tap the bookmark icon on any Pulse post to save it."
@@ -314,6 +386,11 @@ fun PulseScreen(
                                 onToggleSave = { onToggleSavePost(post) },
                                 onToggleFollow = {
                                     onToggleFollow(post.authorId, post.authorName, post.authorHandle)
+                                },
+                                isSubscribed = post.authorId in subscribedCreatorIds,
+                                onGift = { onGiftPost(post) },
+                                onSubscribe = {
+                                    onSubscribeCreator(post.authorId, post.authorName, post.authorHandle)
                                 }
                             )
                         }
@@ -420,11 +497,40 @@ private fun LiveNowStrip(
                                 }
                             }
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(stream.hostName, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                                Text("${stream.viewerCount} watching", style = MaterialTheme.typography.labelSmall, color = LaserCrimson)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(stream.hostName, style = MaterialTheme.typography.titleSmall, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                                    if (stream.isPrivate) {
+                                        Surface(shape = RoundedCornerShape(6.dp), color = NeonMagenta.copy(alpha = 0.22f), border = BorderStroke(1.dp, NeonMagenta)) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Icon(Icons.Rounded.Lock, contentDescription = "Private stream", tint = NeonMagenta, modifier = Modifier.size(10.dp))
+                                                Text("PRIV", style = MaterialTheme.typography.labelSmall, color = NeonMagenta)
+                                            }
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = if (stream.isPrivate) "${stream.allowedViewerIds().size} invited" else "${stream.viewerCount} watching",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (stream.isPrivate) NeonMagenta else LaserCrimson
+                                )
                             }
                         }
                         Text(stream.title, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (stream.giftCoinTotal > 0) {
+                            Text(
+                                text = "🎁 %,d coins gifted".format(stream.giftCoinTotal),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = NeonAmber,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }
@@ -450,6 +556,95 @@ private fun LiveNowStrip(
 }
 
 @Composable
+private fun SuggestedCreatorsStrip(
+    creators: List<Pair<com.example.data.model.DemoProfile, Int>>,
+    isFollowing: (String) -> Boolean,
+    subscribedCreatorIds: Set<String>,
+    onToggleFollow: (profileId: String, name: String, handle: String) -> Unit,
+    onSubscribe: (creatorId: String, name: String, handle: String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("SUGGESTED CREATORS", style = MaterialTheme.typography.labelMedium, color = NeonCyan)
+            Text("Matched by interests", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(creators, key = { it.first.id }) { (profile, sharedCount) ->
+                val offer = MonetizationCatalog.offerForCreator(profile.id, profile.name, "@${profile.name.lowercase()}")
+                val following = isFollowing(profile.id)
+                val subscribed = profile.id in subscribedCreatorIds
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, if (subscribed) NeonMagenta else MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.width(176.dp)
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(shape = CircleShape, modifier = Modifier.size(34.dp)) {
+                                AsyncImage(
+                                    model = profile.photoRes,
+                                    contentDescription = profile.name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(profile.name, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text(
+                                    text = if (sharedCount > 0) "$sharedCount shared" else profile.interests.firstOrNull().orEmpty(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = CyberMint,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (following) CyberMint.copy(alpha = 0.16f) else NeonCyan.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, if (following) CyberMint else NeonCyan),
+                                onClick = { onToggleFollow(profile.id, profile.name, offer.handle) },
+                                modifier = Modifier.weight(1f).height(48.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = if (following) "✓" else "Follow",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (following) CyberMint else NeonCyan,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (subscribed) NeonMagenta.copy(alpha = 0.25f) else NeonMagenta.copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, NeonMagenta),
+                                onClick = { onSubscribe(profile.id, profile.name, offer.handle) },
+                                modifier = Modifier.weight(1.3f).height(48.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = if (subscribed) "Sub ✓" else RevenueShareCalculator.formatUsd(offer.monthlyPriceCents),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = NeonMagenta,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun PulsePostCard(
     post: PulsePostEntity,
     commentCount: Int,
@@ -459,7 +654,10 @@ internal fun PulsePostCard(
     onOpenComments: () -> Unit,
     onShare: () -> Unit,
     onToggleSave: () -> Unit,
-    onToggleFollow: () -> Unit
+    onToggleFollow: () -> Unit,
+    isSubscribed: Boolean = false,
+    onGift: () -> Unit = {},
+    onSubscribe: () -> Unit = {}
 ) {
     val uriMedia = post.mediaUris()
     val resMedia = post.mediaResList()
@@ -502,16 +700,31 @@ internal fun PulsePostCard(
                     Text(post.authorHandle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (post.authorId != "me") {
-                    TextButton(
-                        onClick = onToggleFollow,
-                        modifier = Modifier.testTag("pulse_follow_${post.authorId}")
-                    ) {
-                        if (isFollowing) {
-                            Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.tertiary)
-                            Spacer(Modifier.width(3.dp))
-                            Text("Following", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.labelMedium)
-                        } else {
-                            Text("+ Follow", color = NeonCyan, style = MaterialTheme.typography.labelMedium)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (post.authorId.startsWith("demo_")) {
+                            IconButton(
+                                onClick = onSubscribe,
+                                modifier = Modifier.testTag("pulse_sub_${post.authorId}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Star,
+                                    contentDescription = if (isSubscribed) "Subscribed" else "Subscribe to creator",
+                                    tint = if (isSubscribed) NeonMagenta else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        TextButton(
+                            onClick = onToggleFollow,
+                            modifier = Modifier.testTag("pulse_follow_${post.authorId}")
+                        ) {
+                            if (isFollowing) {
+                                Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.tertiary)
+                                Spacer(Modifier.width(3.dp))
+                                Text("Following", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.labelMedium)
+                            } else {
+                                Text("+ Follow", color = NeonCyan, style = MaterialTheme.typography.labelMedium)
+                            }
                         }
                     }
                 }
@@ -593,6 +806,18 @@ internal fun PulsePostCard(
                     Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = "Comments", modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("$commentCount")
+                }
+                TextButton(onClick = onGift, modifier = Modifier.testTag("post_gift_${post.id}")) {
+                    Icon(
+                        imageVector = Icons.Rounded.CardGiftcard,
+                        contentDescription = "Send gift",
+                        tint = NeonAmber,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    if (post.giftCoinTotal > 0) {
+                        Spacer(Modifier.width(3.dp))
+                        Text("${post.giftCoinTotal}", color = NeonAmber, fontWeight = FontWeight.Bold)
+                    }
                 }
                 TextButton(onClick = onShare, modifier = Modifier.testTag("post_share_${post.id}")) {
                     Icon(Icons.Outlined.Share, contentDescription = "Share post", modifier = Modifier.size(18.dp))
@@ -802,10 +1027,18 @@ private fun NotificationsSheet(
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.height(300.dp)) {
                     items(notifications, key = { it.id }) { notif ->
+                        val notifAccent = when (notif.type) {
+                            "LIVE" -> LaserCrimson
+                            "GIFT" -> NeonAmber
+                            "SUBSCRIBER" -> NeonMagenta
+                            "PAYOUT" -> CyberMint
+                            "PRIVATE_SHOW" -> NeonMagenta
+                            else -> NeonCyan
+                        }
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surfaceContainer,
-                            border = BorderStroke(1.dp, if (notif.type == "LIVE") LaserCrimson else MaterialTheme.colorScheme.outlineVariant),
+                            border = BorderStroke(1.dp, notifAccent.copy(alpha = 0.65f)),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
@@ -815,7 +1048,7 @@ private fun NotificationsSheet(
                                 }
                         ) {
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(notif.type, style = MaterialTheme.typography.labelSmall, color = if (notif.type == "LIVE") LaserCrimson else NeonCyan)
+                                Text(notif.type, style = MaterialTheme.typography.labelSmall, color = notifAccent, fontWeight = FontWeight.Bold)
                                 Text(notif.title, style = MaterialTheme.typography.titleSmall)
                                 Text(notif.body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }

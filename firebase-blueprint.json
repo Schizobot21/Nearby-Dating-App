@@ -1,0 +1,139 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile, VIP membership state, T&C consent status, and privacy/telemetry preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of owner" },
+        "username": { "type": "string", "description": "Public handle without @" },
+        "displayName": { "type": "string", "description": "Profile display name" },
+        "age": { "type": "integer", "description": "Verified adult age (18-99)" },
+        "headline": { "type": "string", "description": "Short profile headline" },
+        "bio": { "type": "string", "description": "User bio text" },
+        "genderIdentity": { "type": "string", "description": "Gender identity label" },
+        "sexualOrientation": { "type": "string", "description": "Looking for preference" },
+        "zipCode": { "type": "string", "description": "Approximate ZIP area" },
+        "height": { "type": "string", "description": "Height label" },
+        "bodyType": { "type": "string", "description": "Body type label" },
+        "eyeColor": { "type": "string", "description": "Eye color label" },
+        "race": { "type": "string", "description": "Race/ethnicity label" },
+        "interests": { "type": "array", "description": "List of interests (max 30)" },
+        "vipActive": { "type": "boolean", "description": "Whether VIP membership is currently active" },
+        "vipTier": { "type": "string", "enum": ["NONE", "MONTHLY", "ANNUAL"], "description": "Active membership tier" },
+        "onlyVisibleToVip": { "type": "boolean", "description": "Restrict visibility to paid members" },
+        "termsAccepted": { "type": "boolean", "description": "Whether current T&C & Privacy Policy accepted" },
+        "termsVersion": { "type": "string", "description": "Accepted Terms version" },
+        "analyticsOptIn": { "type": "boolean", "description": "User opt-in for anonymous product analytics" },
+        "crashDiagnosticsOptIn": { "type": "boolean", "description": "User opt-in for crash diagnostics" },
+        "locationOptIn": { "type": "boolean", "description": "User opt-in for approximate coarse location" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on last update" }
+      },
+      "required": ["userId", "username", "displayName", "age", "vipActive", "vipTier", "onlyVisibleToVip", "termsAccepted", "termsVersion", "analyticsOptIn", "crashDiagnosticsOptIn", "locationOptIn", "createdAt", "updatedAt"]
+    },
+    "UserConsent": {
+      "title": "UserConsent",
+      "description": "Audit record of user accepting 18+, Terms & Conditions, Privacy Policy, and telemetry preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "termsVersion": { "type": "string" },
+        "privacyVersion": { "type": "string" },
+        "acceptedAdult": { "type": "boolean" },
+        "acceptedTerms": { "type": "boolean" },
+        "analyticsOptIn": { "type": "boolean" },
+        "crashDiagnosticsOptIn": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "termsVersion", "privacyVersion", "acceptedAdult", "acceptedTerms", "analyticsOptIn", "crashDiagnosticsOptIn", "createdAt"]
+    },
+    "PrivateMessage": {
+      "title": "PrivateMessage",
+      "description": "Private chat message metadata including optional image attachment flag and URI.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "profileId": { "type": "string" },
+        "fromUser": { "type": "boolean" },
+        "content": { "type": "string" },
+        "imageUri": { "type": "string" },
+        "readFlag": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "profileId", "fromUser", "content", "readFlag", "createdAt", "updatedAt"]
+    },
+    "HeartInteraction": {
+      "title": "HeartInteraction",
+      "description": "Owner-scoped swipe, heart, match, block, or report state.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "profileId": { "type": "string" },
+        "interactionStatus": { "type": "string", "enum": ["LIKED", "PASSED", "MATCHED", "BLOCKED", "REPORTED"] },
+        "reportReason": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "profileId", "interactionStatus", "createdAt", "updatedAt"]
+    },
+    "LiveStreamDirectory": {
+      "title": "LiveStreamDirectory",
+      "description": "Public or invite-only private live stream metadata for discovery.",
+      "type": "object",
+      "properties": {
+        "hostUid": { "type": "string" },
+        "hostName": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "privateStream": { "type": "boolean" },
+        "allowedViewerIds": { "type": "array" },
+        "liveActive": { "type": "boolean" },
+        "viewerCount": { "type": "integer" },
+        "peakViewers": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["hostUid", "hostName", "title", "category", "privateStream", "allowedViewerIds", "liveActive", "viewerCount", "peakViewers", "createdAt", "updatedAt"]
+    },
+    "SafetyReport": {
+      "title": "SafetyReport",
+      "description": "Safety/abuse report submitted by an authenticated user.",
+      "type": "object",
+      "properties": {
+        "reporterUid": { "type": "string" },
+        "targetProfileId": { "type": "string" },
+        "reason": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterUid", "targetProfileId", "reason", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile, VIP membership, T&C status, and privacy settings."
+    },
+    "/users/{userId}/consents/{consentId}": {
+      "schema": { "$ref": "#/entities/UserConsent" },
+      "description": "Immutable T&C and Privacy Policy consent records owned by userId."
+    },
+    "/users/{userId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/PrivateMessage" },
+      "description": "Owner-only private message thread entries with optional photo attachments."
+    },
+    "/users/{userId}/interactions/{profileId}": {
+      "schema": { "$ref": "#/entities/HeartInteraction" },
+      "description": "Owner-only heart, match, pass, block, and report records."
+    },
+    "/live_directory/{streamId}": {
+      "schema": { "$ref": "#/entities/LiveStreamDirectory" },
+      "description": "Public streams readable by signed-in users; private streams readable only by hostUid or allowedViewerIds."
+    },
+    "/safety_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/SafetyReport" },
+      "description": "Safety reports created by signed-in reporters."
+    }
+  }
+}

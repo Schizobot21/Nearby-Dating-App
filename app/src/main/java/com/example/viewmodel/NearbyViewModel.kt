@@ -5,9 +5,12 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ai.AiCoachRepository
+import com.example.data.cloud.CloudRepository
 import com.example.data.local.AppNotificationEntity
 import com.example.data.local.AppSessionEntity
 import com.example.data.local.ChatMessageEntity
+import com.example.data.local.CreatorSettingsEntity
+import com.example.data.local.CreatorSubscriptionEntity
 import com.example.data.local.DiscoveryPreferencesEntity
 import com.example.data.local.FollowEntity
 import com.example.data.local.GalleryPhotoEntity
@@ -17,19 +20,26 @@ import com.example.data.local.MatchInteractionEntity
 import com.example.data.local.MatchMessageEntity
 import com.example.data.local.NearbyDatabase
 import com.example.data.local.NearbyRepository
+import com.example.data.local.PayoutRequestEntity
 import com.example.data.local.PhotoCommentEntity
 import com.example.data.local.PostCommentEntity
 import com.example.data.local.PulsePostEntity
 import com.example.data.local.UserAccountEntity
 import com.example.data.local.UserProfileEntity
+import com.example.data.local.UserWalletEntity
+import com.example.data.local.WalletTransactionEntity
 import com.example.data.location.LocationHelper
+import com.example.data.model.CoinPack
+import com.example.data.model.CreatorOffer
 import com.example.data.model.DemoProfile
 import com.example.data.model.GenderFilterOption
 import com.example.data.model.IcebreakerPack
 import com.example.data.model.InteractionStatus
 import com.example.data.model.NearbyCatalog
 import com.example.data.model.RelationshipGoal
+import com.example.data.model.RevenueShareCalculator
 import com.example.data.model.SocialSeedData
+import com.example.data.model.VirtualGift
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
@@ -64,6 +74,44 @@ data class SocialDataState(
     fun commentsForPost(postId: String): List<PostCommentEntity> = postComments.filter { it.postId == postId }
     fun commentsForPhoto(photoId: String): List<PhotoCommentEntity> = photoComments.filter { it.photoId == photoId }
     fun chatForStream(streamId: String): List<LiveChatMessageEntity> = liveChatMessages.filter { it.streamId == streamId }
+}
+
+data class MonetizationDataState(
+    val wallet: UserWalletEntity = UserWalletEntity(),
+    val transactions: List<WalletTransactionEntity> = emptyList(),
+    val subscriptions: List<CreatorSubscriptionEntity> = emptyList(),
+    val payoutRequests: List<PayoutRequestEntity> = emptyList(),
+    val creatorSettings: CreatorSettingsEntity = CreatorSettingsEntity()
+) {
+    private val earnedTypes = setOf("GIFT_RECEIVED", "SUB_EARNED", "PRIVATE_SHOW_EARNED")
+
+    fun isSubscribedTo(creatorId: String): Boolean =
+        subscriptions.any { it.creatorId == creatorId && it.active }
+
+    private fun earningsSince(windowMs: Long): Long {
+        val cutoff = System.currentTimeMillis() - windowMs
+        return transactions
+            .filter { it.type in earnedTypes && it.status == "COMPLETED" && it.timestamp >= cutoff }
+            .sumOf { it.creatorShareCents }
+    }
+
+    val earningsTodayCents: Long get() = earningsSince(24L * 60L * 60L * 1000L)
+    val earningsWeekCents: Long get() = earningsSince(7L * 24L * 60L * 60L * 1000L)
+    val earningsMonthCents: Long get() = earningsSince(30L * 24L * 60L * 60L * 1000L)
+    val earningsAllTimeCents: Long
+        get() = maxOf(
+            wallet.lifetimeCreatorCents,
+            transactions.filter { it.type in earnedTypes && it.status == "COMPLETED" }.sumOf { it.creatorShareCents }
+        )
+
+    val canRequestPayout: Boolean
+        get() = wallet.pendingCreatorCents >= RevenueShareCalculator.MIN_PAYOUT_CENTS
+
+    val referralUrl: String
+        get() {
+            val cleanCode = creatorSettings.referralCode.ifBlank { "nearby_vip" }
+            return "https://nearby.app/r/@$cleanCode"
+        }
 }
 
 sealed interface IcebreakerUiState {
@@ -108,6 +156,11 @@ data class NearbyDataState(
             interactionsById[profile.id]?.status == InteractionStatus.MATCHED.name
         }
 
+    val heartsYouProfiles: List<DemoProfile>
+        get() = NearbyCatalog.demoProfiles.filter { profile ->
+            profile.heartsUser && interactionsById[profile.id]?.status == null
+        }
+
     val unreadInboxCount: Int
         get() = allMatchMessages.count { !it.fromUser && !it.isRead }
 
@@ -147,7 +200,9 @@ data class NearbyDataState(
 class NearbyViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = NearbyRepository(NearbyDatabase.getInstance(application).nearbyDao())
+    private val cloudRepository = CloudRepository(application)
     private val aiCoach = AiCoachRepository()
+    private var cloudProfileJob: kotlinx.coroutines.Job? = null
 
     val dataState: StateFlow<NearbyDataState> = combine(
         repository.session,
@@ -208,6 +263,26 @@ class NearbyViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = SocialDataState()
     )
 
+    val monetizationState: StateFlow<MonetizationDataState> = combine(
+        repository.wallet,
+        repository.transactions,
+        repository.subscriptions,
+        repository.payoutRequests,
+        repository.creatorSettings
+    ) { wallet, transactions, subs, payouts, settings ->
+        MonetizationDataState(
+            wallet = wallet,
+            transactions = transactions,
+            subscriptions = subs,
+            payoutRequests = payouts,
+            creatorSettings = settings
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = MonetizationDataState()
+    )
+
     private val _isPulseRefreshing = MutableStateFlow(false)
     val isPulseRefreshing: StateFlow<Boolean> = _isPulseRefreshing.asStateFlow()
 
@@ -246,6 +321,7 @@ class NearbyViewModel(application: Application) : AndroidViewModel(application) 
     init {
         viewModelScope.launch {
             repository.ensureSocialSeeded()
+            repository.ensureMonetizationSeeded()
             val existing = repository.chatMessages.first()
             if (existing.isEmpty()) {
                 repository.addChatMessage(
@@ -327,63 +403,169 @@ class NearbyViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    // ---- Local Salted-Hash Auth ----
-    fun createAccount(
-        username: String,
-        contactType: String,
-        contactValue: String,
-        password: String
-    ) {
-        if (_isAuthenticating.value) return
+    // ---- Terms & Conditions + Data Collection Consent ----
+    fun acceptTerms(analyticsOptIn: Boolean, crashDiagnosticsOptIn: Boolean) {
         viewModelScope.launch {
-            _isAuthenticating.value = true
-            _authError.value = null
-            val result = repository.createAccount(username, contactType, contactValue, password)
-            result.onSuccess { account ->
-                _activeAccount.value = account
-                val currentSession = repository.session.first()
-                repository.saveSession(
-                    currentSession.copy(
-                        activeUsername = account.username,
-                        onboardingComplete = false
-                    )
+            val now = System.currentTimeMillis()
+            val currentSession = repository.session.first()
+            val updatedSession = currentSession.copy(
+                termsAccepted = true,
+                termsVersion = "1.0",
+                termsAcceptedAt = now,
+                analyticsOptIn = analyticsOptIn,
+                crashDiagnosticsOptIn = crashDiagnosticsOptIn
+            )
+            repository.saveSession(updatedSession)
+            if (cloudRepository.currentUidOrNull() != null) {
+                cloudRepository.recordConsent(
+                    termsVersion = "1.0",
+                    privacyVersion = "1.0",
+                    acceptedAdult = updatedSession.ageVerified,
+                    analyticsOptIn = analyticsOptIn,
+                    crashDiagnosticsOptIn = crashDiagnosticsOptIn
                 )
-                val profile = repository.userProfile.first()
-                if (profile.displayName.isBlank()) {
-                    repository.saveUserProfile(profile.copy(displayName = account.username))
+                syncCurrentProfileToCloud()
+            }
+            _snackbarMessage.value = "Terms accepted — preferences saved"
+        }
+    }
+
+    fun setAnalyticsOptIn(enabled: Boolean) {
+        viewModelScope.launch {
+            val currentSession = repository.session.first()
+            repository.saveSession(currentSession.copy(analyticsOptIn = enabled))
+            syncCurrentProfileToCloud()
+        }
+    }
+
+    fun setCrashDiagnosticsOptIn(enabled: Boolean) {
+        viewModelScope.launch {
+            val currentSession = repository.session.first()
+            repository.saveSession(currentSession.copy(crashDiagnosticsOptIn = enabled))
+            syncCurrentProfileToCloud()
+        }
+    }
+
+    // ---- VIP Membership & Privacy Controls ----
+    fun activateMembership(tier: String) {
+        val safeTier = tier.takeIf { it == "MONTHLY" || it == "ANNUAL" } ?: "MONTHLY"
+        viewModelScope.launch {
+            val currentSession = repository.session.first()
+            repository.saveSession(currentSession.copy(membershipTier = safeTier))
+            syncCurrentProfileToCloud()
+            _snackbarMessage.value = "VIP $safeTier active! Hearts & VIP badge unlocked"
+        }
+    }
+
+    fun cancelMembership() {
+        viewModelScope.launch {
+            val currentSession = repository.session.first()
+            repository.saveSession(
+                currentSession.copy(
+                    membershipTier = "NONE",
+                    onlyVisibleToPaidMembers = false
+                )
+            )
+            syncCurrentProfileToCloud()
+            _snackbarMessage.value = "Switched back to Free plan (chat, video & live stay free)"
+        }
+    }
+
+    fun setOnlyVisibleToPaidMembers(enabled: Boolean) {
+        viewModelScope.launch {
+            val currentSession = repository.session.first()
+            if (!currentSession.isPaidMember && enabled) {
+                _snackbarMessage.value = "Upgrade to VIP to limit visibility to paid members"
+                return@launch
+            }
+            repository.saveSession(currentSession.copy(onlyVisibleToPaidMembers = enabled))
+            syncCurrentProfileToCloud()
+            _snackbarMessage.value = if (enabled) {
+                "Visible only to other VIP members"
+            } else {
+                "Visible to all members"
+            }
+        }
+    }
+
+    private suspend fun syncCurrentProfileToCloud() {
+        if (cloudRepository.currentUidOrNull() == null) return
+        val session = repository.session.first()
+        val profile = repository.userProfile.first()
+        val prefs = repository.preferences.first()
+        val username = session.activeUsername ?: profile.displayName.ifBlank { "nearby_member" }
+        cloudRepository.syncUserProfile(
+            profile = profile,
+            session = session,
+            username = username,
+            locationOptIn = prefs.locationEnabled
+        )
+    }
+
+    // ---- Google Sign-In Cloud Sync ----
+    fun onGoogleAuthSuccess(uid: String, displayName: String?, email: String?) {
+        viewModelScope.launch {
+            _authError.value = null
+            val currentSession = repository.session.first()
+            val safeHandle = (displayName ?: email?.substringBefore("@") ?: "member_${uid.take(5)}")
+                .lowercase()
+                .filter { it.isLetterOrDigit() || it == '_' }
+                .ifBlank { "member_${uid.take(5)}" }
+                .take(24)
+
+            val nextSession = currentSession.copy(activeUsername = currentSession.activeUsername ?: safeHandle)
+            repository.saveSession(nextSession)
+
+            val currentProfile = repository.userProfile.first()
+            if (currentProfile.displayName.isBlank() && !displayName.isNullOrBlank()) {
+                repository.saveUserProfile(currentProfile.copy(displayName = displayName.take(40)))
+            }
+
+            // Record initial consent + sync profile to Firestore immediately
+            if (nextSession.termsAccepted) {
+                cloudRepository.recordConsent(
+                    termsVersion = nextSession.termsVersion,
+                    privacyVersion = "1.0",
+                    acceptedAdult = nextSession.ageVerified,
+                    analyticsOptIn = nextSession.analyticsOptIn,
+                    crashDiagnosticsOptIn = nextSession.crashDiagnosticsOptIn
+                )
+            }
+            syncCurrentProfileToCloud()
+
+            // Listen for remote profile/VIP updates
+            cloudProfileJob?.cancel()
+            cloudProfileJob = viewModelScope.launch {
+                try {
+                    cloudRepository.observeUserProfile(uid).collect { remote ->
+                        if (remote != null) {
+                            val sess = repository.session.first()
+                            val remoteTier = remote.vipTier.takeIf { it in listOf("NONE", "MONTHLY", "ANNUAL") } ?: "NONE"
+                            if (sess.membershipTier != remoteTier ||
+                                sess.onlyVisibleToPaidMembers != remote.onlyVisibleToVip
+                            ) {
+                                repository.saveSession(
+                                    sess.copy(
+                                        membershipTier = remoteTier,
+                                        onlyVisibleToPaidMembers = remote.onlyVisibleToVip
+                                    )
+                                )
+                            }
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Cloud profile listener stopped: ${e.message}")
                 }
-                _snackbarMessage.value = "Account created for @${account.username}"
-            }.onFailure { err ->
-                _authError.value = err.message ?: "Unable to create account."
             }
-            _isAuthenticating.value = false
+            _snackbarMessage.value = "Signed in with Google & synced to cloud"
         }
     }
 
-    fun login(identifier: String, password: String) {
-        if (_isAuthenticating.value) return
-        viewModelScope.launch {
-            _isAuthenticating.value = true
-            _authError.value = null
-            val result = repository.authenticate(identifier, password)
-            result.onSuccess { account ->
-                _activeAccount.value = account
-                val currentSession = repository.session.first()
-                repository.saveSession(
-                    currentSession.copy(
-                        activeUsername = account.username,
-                        onboardingComplete = true
-                    )
-                )
-                _snackbarMessage.value = "Welcome back, @${account.username}"
-            }.onFailure { err ->
-                _authError.value = err.message ?: "Unable to log in."
-            }
-            _isAuthenticating.value = false
-        }
-    }
-
-    fun logout() {
+    fun onGoogleSignedOut() {
+        cloudProfileJob?.cancel()
+        cloudProfileJob = null
         viewModelScope.launch {
             val currentSession = repository.session.first()
             repository.saveSession(currentSession.copy(activeUsername = null))
@@ -393,36 +575,26 @@ class NearbyViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun logout() {
+        onGoogleSignedOut()
+    }
+
     fun restartOnboarding() {
         viewModelScope.launch {
             val currentSession = repository.session.first()
             repository.saveSession(
                 currentSession.copy(
                     ageVerified = false,
-                    activeUsername = null,
+                    termsAccepted = false,
                     onboardingComplete = false
                 )
             )
-            _activeAccount.value = null
             _authError.value = null
         }
     }
 
     fun changePassword(currentPassword: String, newPassword: String, onComplete: (Boolean, String) -> Unit) {
-        viewModelScope.launch {
-            val username = dataState.value.session.activeUsername
-            if (username == null) {
-                onComplete(false, "No active account.")
-                return@launch
-            }
-            val result = repository.updatePassword(username, currentPassword, newPassword)
-            result.onSuccess {
-                _snackbarMessage.value = "Password updated"
-                onComplete(true, "Password updated successfully.")
-            }.onFailure { err ->
-                onComplete(false, err.message ?: "Couldn't update password.")
-            }
-        }
+        onComplete(false, "Your account uses Google Sign-In. Manage your password in Google Account settings.")
     }
 
     fun completeProfileWizard(profile: UserProfileEntity, openEditAllAfter: Boolean = false) {
@@ -438,6 +610,7 @@ class NearbyViewModel(application: Application) : AndroidViewModel(application) 
             repository.savePreferences(prefs.copy(genderPreference = mappedGender))
             val currentSession = repository.session.first()
             repository.saveSession(currentSession.copy(onboardingComplete = true))
+            syncCurrentProfileToCloud()
             _snackbarMessage.value = if (openEditAllAfter) {
                 "Skipped ahead — edit any profile details here"
             } else {
@@ -453,16 +626,24 @@ class NearbyViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun resetAllLocalData() {
+    fun deleteAccountAndCloudData(onDone: () -> Unit = {}) {
         viewModelScope.launch {
+            cloudProfileJob?.cancel()
+            cloudProfileJob = null
+            cloudRepository.deleteAllUserCloudData()
             repository.resetAllLocalAccountData()
             repository.addChatMessage(
                 role = "model",
                 content = AiCoachRepository.WELCOME_MESSAGE
             )
             _activeAccount.value = null
-            _snackbarMessage.value = "Local demo account and profile reset"
+            _snackbarMessage.value = "Account, cloud data, and local records deleted"
+            onDone()
         }
+    }
+
+    fun resetAllLocalData() {
+        deleteAccountAndCloudData()
     }
 
     // ---- Optional AI Coach ----
@@ -607,7 +788,8 @@ class NearbyViewModel(application: Application) : AndroidViewModel(application) 
                 NearbyCatalog.calculateAge(profile.birthdayIso) ?: profile.age
             } else profile.age
             repository.saveUserProfile(profile.copy(age = age.coerceIn(18, 99)))
-            _snackbarMessage.value = "Profile & custom CSS saved locally"
+            syncCurrentProfileToCloud()
+            _snackbarMessage.value = "Profile saved & synced to cloud"
         }
     }
 
@@ -640,15 +822,19 @@ class NearbyViewModel(application: Application) : AndroidViewModel(application) 
     fun likeProfile(profile: DemoProfile, showCelebration: Boolean = true) {
         viewModelScope.launch {
             repository.recordInteraction(profile.id, InteractionStatus.MATCHED)
+            if (cloudRepository.currentUidOrNull() != null) {
+                cloudRepository.saveHeartInteraction(profile.id, InteractionStatus.MATCHED.name)
+            }
             if (showCelebration) {
                 _justMatchedProfile.value = profile
             }
             val existingMessages = repository.observeMatchMessages(profile.id).first()
             if (existingMessages.isEmpty()) {
+                val welcomeMsg = "Matched! Say hello using a shared interest like ${profile.interests.firstOrNull() ?: "music"}, send a photo, or start a free video chat."
                 repository.sendMatchMessage(
                     profileId = profile.id,
                     fromUser = false,
-                    content = "Simulated match! Say hello using a shared interest like ${profile.interests.firstOrNull() ?: "music"}, or tap AI Icebreakers.",
+                    content = welcomeMsg,
                     isRead = false
                 )
             }
@@ -658,6 +844,9 @@ class NearbyViewModel(application: Application) : AndroidViewModel(application) 
     fun passProfile(profile: DemoProfile) {
         viewModelScope.launch {
             repository.recordInteraction(profile.id, InteractionStatus.PASSED)
+            if (cloudRepository.currentUidOrNull() != null) {
+                cloudRepository.saveHeartInteraction(profile.id, InteractionStatus.PASSED.name)
+            }
             _snackbarMessage.value = "Passed on ${profile.name}"
         }
     }
@@ -676,6 +865,12 @@ class NearbyViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             val status = if (reason.isNullOrBlank()) InteractionStatus.BLOCKED else InteractionStatus.REPORTED
             repository.recordInteraction(profile.id, status, reason)
+            if (cloudRepository.currentUidOrNull() != null) {
+                cloudRepository.saveHeartInteraction(profile.id, status.name, reason)
+                if (!reason.isNullOrBlank()) {
+                    cloudRepository.submitSafetyReport(profile.id, reason)
+                }
+            }
             repository.deleteMessagesForProfile(profile.id)
             _snackbarMessage.value = if (reason.isNullOrBlank()) {
                 "${profile.name} blocked and hidden"
@@ -698,12 +893,28 @@ class NearbyViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun sendMatchMessage(profileId: String, text: String) {
+    fun sendMatchMessage(profileId: String, text: String, imageUri: String? = null) {
         val clean = text.trim()
-        if (clean.isEmpty()) return
+        if (clean.isEmpty() && imageUri.isNullOrBlank()) return
+        val effectiveText = clean.ifBlank { "Sent a photo" }
         viewModelScope.launch {
-            repository.sendMatchMessage(profileId, fromUser = true, content = clean, isRead = true)
+            repository.sendMatchMessage(
+                profileId = profileId,
+                fromUser = true,
+                content = effectiveText,
+                imageUri = imageUri,
+                isRead = true
+            )
             repository.markThreadRead(profileId)
+            if (cloudRepository.currentUidOrNull() != null) {
+                cloudRepository.savePrivateMessage(
+                    profileId = profileId,
+                    fromUser = true,
+                    content = effectiveText,
+                    imageUri = imageUri,
+                    readFlag = true
+                )
+            }
         }
     }
 
@@ -904,31 +1115,57 @@ class NearbyViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    // ---- Live Streams (Go Live, Live Chat, Viewer Count, Save VOD) ----
-    suspend fun startLiveStream(title: String, category: String): String {
+    // ---- Live Streams (FREE Public & Private Invite-Only, Live Chat, Viewer Count, Save VOD) ----
+    suspend fun startLiveStream(
+        title: String,
+        category: String,
+        isPrivate: Boolean = false,
+        allowedViewerIds: List<String> = emptyList()
+    ): String {
         val profile = repository.userProfile.first()
         val username = dataState.value.session.activeUsername ?: "host"
         val streamId = "live_me_${UUID.randomUUID()}"
+        val hostDisplay = profile.displayName.ifBlank { username }
         val stream = LiveStreamEntity(
             id = streamId,
             hostId = "me",
-            hostName = profile.displayName.ifBlank { username },
+            hostName = hostDisplay,
             hostHandle = "@$username",
-            title = title.trim().ifBlank { "Live hangout with ${profile.displayName.ifBlank { username }}" },
+            title = title.trim().ifBlank { "Live hangout with $hostDisplay" },
             category = category.ifBlank { "Chill Chat" },
             isLive = true,
-            viewerCount = 4,
-            peakViewers = 4,
+            isPrivate = isPrivate,
+            allowedViewerIdsCsv = allowedViewerIds.distinct().joinToString(","),
+            viewerCount = if (isPrivate) allowedViewerIds.size.coerceAtLeast(1) else 4,
+            peakViewers = if (isPrivate) allowedViewerIds.size.coerceAtLeast(1) else 4,
             startedAt = System.currentTimeMillis()
         )
         repository.upsertLiveStream(stream)
-        repository.addLiveChatMessage(streamId, "Nearby", "You're live! Keep it respectful & safe.")
+        val audienceNote = if (isPrivate) {
+            "Private invite-only room (${allowedViewerIds.size} invited)."
+        } else {
+            "You're live publicly! Keep it respectful & safe."
+        }
+        repository.addLiveChatMessage(streamId, "Nearby", audienceNote)
         repository.addNotification(
             type = "LIVE",
-            title = "You went LIVE",
-            body = "${stream.title} — viewers are joining now",
+            title = if (isPrivate) "You started a PRIVATE stream" else "You went LIVE",
+            body = "${stream.title} — ${if (isPrivate) "invited members only" else "viewers are joining now"}",
             relatedId = streamId
         )
+        if (cloudRepository.currentUidOrNull() != null) {
+            cloudRepository.upsertDirectoryStream(
+                streamId = streamId,
+                hostName = hostDisplay,
+                title = stream.title,
+                category = stream.category,
+                isPrivate = isPrivate,
+                allowedViewerIds = allowedViewerIds,
+                isLive = true,
+                viewerCount = stream.viewerCount,
+                peakViewers = stream.peakViewers
+            )
+        }
         return streamId
     }
 
@@ -939,7 +1176,7 @@ class NearbyViewModel(application: Application) : AndroidViewModel(application) 
             val durationSec = ((now - stream.startedAt) / 1000L).toInt().coerceAtLeast(12)
             val vodId = "vod_${UUID.randomUUID()}"
 
-            // Save VOD to Pulse feed + user's profile!
+            val privacyTag = if (stream.isPrivate) "Private VOD" else "VOD Replay"
             val vodPost = PulsePostEntity(
                 id = vodId,
                 authorId = stream.hostId,
@@ -947,7 +1184,7 @@ class NearbyViewModel(application: Application) : AndroidViewModel(application) 
                 authorHandle = stream.hostHandle,
                 authorPhotoRes = stream.hostPhotoRes,
                 mediaType = "VOD",
-                caption = "VOD Replay: ${stream.title} (${stream.category}) • Peak ${stream.peakViewers} viewers",
+                caption = "$privacyTag: ${stream.title} (${stream.category}) • Peak ${stream.peakViewers} viewers",
                 mediaResCsv = "${com.example.R.drawable.img_cyber_cube}",
                 likeCount = 1,
                 isVod = true,
@@ -962,6 +1199,19 @@ class NearbyViewModel(application: Application) : AndroidViewModel(application) 
                     savedAsVodPostId = vodId
                 )
             )
+            if (cloudRepository.currentUidOrNull() != null) {
+                cloudRepository.upsertDirectoryStream(
+                    streamId = streamId,
+                    hostName = stream.hostName,
+                    title = stream.title,
+                    category = stream.category,
+                    isPrivate = stream.isPrivate,
+                    allowedViewerIds = stream.allowedViewerIds(),
+                    isLive = false,
+                    viewerCount = 0,
+                    peakViewers = stream.peakViewers
+                )
+            }
             _snackbarMessage.value = "Stream ended — VOD saved to Pulse & your Profile"
         }
     }
@@ -980,12 +1230,17 @@ class NearbyViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             val stream = socialState.value.liveStreams.find { it.id == streamId } ?: return@launch
             if (!stream.isLive) return@launch
-            val delta = (-2..5).random()
-            val nextViewers = (stream.viewerCount + delta).coerceIn(1, 240)
+            val nextViewers = if (stream.isPrivate) {
+                val maxInvited = stream.allowedViewerIds().size.coerceAtLeast(1)
+                (stream.viewerCount + (-1..1).random()).coerceIn(1, maxInvited)
+            } else {
+                (stream.viewerCount + (-2..5).random()).coerceIn(1, 240)
+            }
+            val nextPeak = maxOf(stream.peakViewers, nextViewers)
             repository.upsertLiveStream(
                 stream.copy(
                     viewerCount = nextViewers,
-                    peakViewers = maxOf(stream.peakViewers, nextViewers)
+                    peakViewers = nextPeak
                 )
             )
             if (postSimulatedChat) {
@@ -1018,6 +1273,325 @@ class NearbyViewModel(application: Application) : AndroidViewModel(application) 
                 .filterNot { it.equals(interest, ignoreCase = true) }
                 .joinToString(",")
             repository.saveUserProfile(profile.copy(customInterestsCsv = updated))
+        }
+    }
+
+    // ---- Monetization: Wallet, Gifts (70/30), Creator Subs (80/20), Private Shows (70/30), Payouts ($50 Min) ----
+    fun purchaseCoinPack(pack: CoinPack) {
+        viewModelScope.launch {
+            val wallet = repository.wallet.first()
+            val updatedWallet = wallet.copy(
+                coinBalance = wallet.coinBalance + pack.totalCoins,
+                lifetimeCoinsPurchased = wallet.lifetimeCoinsPurchased + pack.totalCoins
+            )
+            val tx = WalletTransactionEntity(
+                id = "tx_coin_${UUID.randomUUID().toString().replace("-", "").take(12)}",
+                type = "COIN_PURCHASE",
+                title = "${pack.label} Bundle (${pack.totalCoins} coins)",
+                counterpartyName = "Wallet Top-Up",
+                targetId = pack.id,
+                coinDelta = pack.totalCoins,
+                grossCents = pack.priceCents,
+                creatorShareCents = 0L,
+                platformShareCents = 0L,
+                status = "COMPLETED"
+            )
+            repository.saveWallet(updatedWallet)
+            repository.addTransaction(tx)
+            if (cloudRepository.currentUidOrNull() != null) {
+                cloudRepository.syncWallet(updatedWallet)
+                cloudRepository.recordWalletTransaction(tx)
+            }
+            _snackbarMessage.value = "Added ${pack.totalCoins} coins (preview — Play Billing required for live sales)"
+        }
+    }
+
+    fun sendVirtualGift(
+        gift: VirtualGift,
+        targetType: String, // "STREAM", "POST", "PHOTO", "PROFILE"
+        targetId: String,
+        recipientId: String,
+        recipientName: String,
+        isVip: Boolean,
+        onRequiresVip: () -> Unit = {},
+        onInsufficientCoins: () -> Unit = {},
+        onSuccess: () -> Unit = {}
+    ) {
+        if (gift.vipOnly && !isVip) {
+            _snackbarMessage.value = "${gift.name} is VIP exclusive — upgrade or pick another gift"
+            onRequiresVip()
+            return
+        }
+        viewModelScope.launch {
+            val wallet = repository.wallet.first()
+            if (wallet.coinBalance < gift.coinPrice) {
+                _snackbarMessage.value = "Need ${gift.coinPrice} coins — top up your wallet!"
+                onInsufficientCoins()
+                return@launch
+            }
+            val split = RevenueShareCalculator.splitGift(gift.coinPrice)
+            val isSelfRecipient = recipientId == "me"
+            val updatedWallet = wallet.copy(
+                coinBalance = wallet.coinBalance - gift.coinPrice,
+                lifetimeCoinsSpent = wallet.lifetimeCoinsSpent + gift.coinPrice,
+                pendingCreatorCents = if (isSelfRecipient) wallet.pendingCreatorCents + split.creatorCents else wallet.pendingCreatorCents,
+                lifetimeCreatorCents = if (isSelfRecipient) wallet.lifetimeCreatorCents + split.creatorCents else wallet.lifetimeCreatorCents,
+                giftEarningsCents = if (isSelfRecipient) wallet.giftEarningsCents + split.creatorCents else wallet.giftEarningsCents
+            )
+            val tx = WalletTransactionEntity(
+                id = "tx_gift_${UUID.randomUUID().toString().replace("-", "").take(12)}",
+                type = if (isSelfRecipient) "GIFT_RECEIVED" else "GIFT_SENT",
+                title = "Sent ${gift.emoji} ${gift.name} to $recipientName",
+                counterpartyName = recipientName,
+                targetId = targetId,
+                coinDelta = -gift.coinPrice,
+                grossCents = split.grossCents,
+                creatorShareCents = split.creatorCents,
+                platformShareCents = split.platformCents,
+                status = "COMPLETED",
+                giftId = gift.id
+            )
+            repository.saveWallet(updatedWallet)
+            repository.addTransaction(tx)
+
+            when (targetType) {
+                "POST" -> {
+                    socialState.value.posts.find { it.id == targetId }?.let { post ->
+                        repository.upsertPost(post.copy(giftCoinTotal = post.giftCoinTotal + gift.coinPrice))
+                    }
+                }
+                "PHOTO" -> {
+                    socialState.value.galleryPhotos.find { it.id == targetId }?.let { photo ->
+                        repository.upsertGalleryPhoto(photo.copy(giftCoinTotal = photo.giftCoinTotal + gift.coinPrice))
+                    }
+                }
+                "STREAM" -> {
+                    socialState.value.liveStreams.find { it.id == targetId }?.let { stream ->
+                        repository.upsertLiveStream(stream.copy(giftCoinTotal = stream.giftCoinTotal + gift.coinPrice))
+                    }
+                    val profile = repository.userProfile.first()
+                    val sender = profile.displayName.ifBlank { dataState.value.session.activeUsername ?: "You" }
+                    repository.addLiveChatMessage(
+                        targetId,
+                        sender,
+                        "sent ${gift.emoji} ${gift.name} (${gift.coinPrice} coins)!"
+                    )
+                }
+            }
+
+            repository.addNotification(
+                type = "GIFT",
+                title = "Gift sent: ${gift.emoji} ${gift.name}",
+                body = "$recipientName receives ${RevenueShareCalculator.formatUsd(split.creatorCents)} (70% creator share).",
+                relatedId = targetId
+            )
+
+            if (cloudRepository.currentUidOrNull() != null) {
+                cloudRepository.syncWallet(updatedWallet)
+                cloudRepository.recordWalletTransaction(tx)
+            }
+            _snackbarMessage.value = "Sent ${gift.emoji} ${gift.name} to $recipientName!"
+            onSuccess()
+        }
+    }
+
+    fun subscribeToCreator(offer: CreatorOffer) {
+        viewModelScope.launch {
+            val existing = monetizationState.value.subscriptions.find { it.creatorId == offer.creatorId }
+            if (existing?.active == true) {
+                _snackbarMessage.value = "Already subscribed to ${offer.displayName}"
+                return@launch
+            }
+            val safePrice = offer.monthlyPriceCents.coerceIn(
+                RevenueShareCalculator.MIN_SUB_PRICE_CENTS,
+                RevenueShareCalculator.MAX_SUB_PRICE_CENTS
+            )
+            val split = RevenueShareCalculator.splitSubscription(safePrice)
+            val sub = CreatorSubscriptionEntity(
+                creatorId = offer.creatorId,
+                creatorName = offer.displayName,
+                creatorHandle = offer.handle,
+                monthlyPriceCents = safePrice,
+                active = true
+            )
+            val tx = WalletTransactionEntity(
+                id = "tx_sub_${UUID.randomUUID().toString().replace("-", "").take(12)}",
+                type = "SUB_PURCHASE",
+                title = "Subscribed to ${offer.displayName} (${RevenueShareCalculator.formatUsd(safePrice)}/mo)",
+                counterpartyName = offer.displayName,
+                targetId = offer.creatorId,
+                coinDelta = 0,
+                grossCents = split.grossCents,
+                creatorShareCents = split.creatorCents,
+                platformShareCents = split.platformCents,
+                status = "COMPLETED"
+            )
+            repository.upsertSubscription(sub)
+            repository.addTransaction(tx)
+            repository.addNotification(
+                type = "SUBSCRIBER",
+                title = "Subscribed to ${offer.displayName}",
+                body = "Unlocked exclusive posts & private lives (80% goes to creator).",
+                relatedId = offer.creatorId
+            )
+            if (cloudRepository.currentUidOrNull() != null) {
+                cloudRepository.syncSubscription(sub)
+                cloudRepository.recordWalletTransaction(tx)
+            }
+            _snackbarMessage.value = "Subscribed to ${offer.displayName}! Exclusive perks unlocked."
+        }
+    }
+
+    fun unsubscribeFromCreator(creatorId: String, creatorName: String) {
+        viewModelScope.launch {
+            repository.deleteSubscription(creatorId)
+            if (cloudRepository.currentUidOrNull() != null) {
+                cloudRepository.removeSubscription(creatorId)
+            }
+            _snackbarMessage.value = "Canceled subscription to $creatorName"
+        }
+    }
+
+    fun bookPrivateShow(
+        creatorId: String,
+        creatorName: String,
+        coinPrice: Int,
+        onInsufficientCoins: () -> Unit = {},
+        onSuccess: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val wallet = repository.wallet.first()
+            if (wallet.coinBalance < coinPrice) {
+                _snackbarMessage.value = "Need $coinPrice coins to book a private 1-on-1 show"
+                onInsufficientCoins()
+                return@launch
+            }
+            val split = RevenueShareCalculator.splitPrivateShow(coinPrice)
+            val updatedWallet = wallet.copy(
+                coinBalance = wallet.coinBalance - coinPrice,
+                lifetimeCoinsSpent = wallet.lifetimeCoinsSpent + coinPrice
+            )
+            val tx = WalletTransactionEntity(
+                id = "tx_show_${UUID.randomUUID().toString().replace("-", "").take(12)}",
+                type = "PRIVATE_SHOW_SENT",
+                title = "Private 1-on-1 with $creatorName",
+                counterpartyName = creatorName,
+                targetId = creatorId,
+                coinDelta = -coinPrice,
+                grossCents = split.grossCents,
+                creatorShareCents = split.creatorCents,
+                platformShareCents = split.platformCents,
+                status = "COMPLETED"
+            )
+            repository.saveWallet(updatedWallet)
+            repository.addTransaction(tx)
+            repository.addNotification(
+                type = "PRIVATE_SHOW",
+                title = "Private 1-on-1 booked with $creatorName",
+                body = "$coinPrice coins paid (${RevenueShareCalculator.formatUsd(split.creatorCents)} / 70% to creator).",
+                relatedId = creatorId
+            )
+            if (cloudRepository.currentUidOrNull() != null) {
+                cloudRepository.syncWallet(updatedWallet)
+                cloudRepository.recordWalletTransaction(tx)
+            }
+            _snackbarMessage.value = "Private 1-on-1 session started with $creatorName!"
+            onSuccess()
+        }
+    }
+
+    fun updateCreatorSettings(
+        monthlySubPriceCents: Long,
+        privateShowRateCoins: Int,
+        privateShowsEnabled: Boolean,
+        subscriberOnlyLivesEnabled: Boolean,
+        payoutMethodLabel: String
+    ) {
+        viewModelScope.launch {
+            val current = repository.creatorSettings.first()
+            val updated = current.copy(
+                monthlySubPriceCents = monthlySubPriceCents.coerceIn(
+                    RevenueShareCalculator.MIN_SUB_PRICE_CENTS,
+                    RevenueShareCalculator.MAX_SUB_PRICE_CENTS
+                ),
+                privateShowRateCoins = privateShowRateCoins.coerceIn(50, 50000),
+                privateShowsEnabled = privateShowsEnabled,
+                subscriberOnlyLivesEnabled = subscriberOnlyLivesEnabled,
+                payoutMethodLabel = payoutMethodLabel.trim().ifBlank { "Bank Transfer (masked)" }.take(80)
+            )
+            repository.saveCreatorSettings(updated)
+            if (cloudRepository.currentUidOrNull() != null) {
+                cloudRepository.syncCreatorSettings(updated)
+            }
+            _snackbarMessage.value = "Creator pricing & payout preferences saved"
+        }
+    }
+
+    fun requestPayout(amountCents: Long, destinationLabel: String, onDone: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val wallet = repository.wallet.first()
+            if (amountCents < RevenueShareCalculator.MIN_PAYOUT_CENTS) {
+                _snackbarMessage.value = "Minimum payout is ${RevenueShareCalculator.formatUsd(RevenueShareCalculator.MIN_PAYOUT_CENTS)}"
+                onDone(false)
+                return@launch
+            }
+            if (amountCents > wallet.pendingCreatorCents) {
+                _snackbarMessage.value = "Amount exceeds your available creator balance"
+                onDone(false)
+                return@launch
+            }
+            val safeLabel = destinationLabel.trim().ifBlank { "Bank Transfer (masked)" }.take(80)
+            val payout = PayoutRequestEntity(
+                id = "payout_${UUID.randomUUID().toString().replace("-", "").take(12)}",
+                amountCents = amountCents,
+                destinationLabel = safeLabel,
+                status = "PENDING",
+                requestedAt = System.currentTimeMillis()
+            )
+            val updatedWallet = wallet.copy(
+                pendingCreatorCents = wallet.pendingCreatorCents - amountCents,
+                totalPaidOutCents = wallet.totalPaidOutCents + amountCents
+            )
+            val tx = WalletTransactionEntity(
+                id = "tx_pay_${UUID.randomUUID().toString().replace("-", "").take(12)}",
+                type = "PAYOUT_REQUEST",
+                title = "Payout Requested (${RevenueShareCalculator.formatUsd(amountCents)})",
+                counterpartyName = safeLabel,
+                targetId = payout.id,
+                coinDelta = 0,
+                grossCents = amountCents,
+                creatorShareCents = amountCents,
+                platformShareCents = 0L,
+                status = "PENDING"
+            )
+            repository.upsertPayoutRequest(payout)
+            repository.saveWallet(updatedWallet)
+            repository.addTransaction(tx)
+            repository.addNotification(
+                type = "PAYOUT",
+                title = "Payout requested (${RevenueShareCalculator.formatUsd(amountCents)})",
+                body = "Queued for $safeLabel. Standard review takes 2–5 business days.",
+                relatedId = payout.id
+            )
+            if (cloudRepository.currentUidOrNull() != null) {
+                cloudRepository.syncWallet(updatedWallet)
+                cloudRepository.recordWalletTransaction(tx)
+                cloudRepository.recordPayoutRequest(payout)
+            }
+            _snackbarMessage.value = "Payout of ${RevenueShareCalculator.formatUsd(amountCents)} submitted!"
+            onDone(true)
+        }
+    }
+
+    fun incrementReferralShareCount() {
+        viewModelScope.launch {
+            val wallet = repository.wallet.first()
+            val updated = wallet.copy(referralInvitesCount = wallet.referralInvitesCount + 1)
+            repository.saveWallet(updated)
+            if (cloudRepository.currentUidOrNull() != null) {
+                cloudRepository.syncWallet(updated)
+            }
+            _snackbarMessage.value = "Invite link copied & tracked!"
         }
     }
 }

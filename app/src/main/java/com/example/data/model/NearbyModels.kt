@@ -58,7 +58,9 @@ data class DemoProfile(
     val interests: List<String>,
     val favoriteFirstDate: String,
     @DrawableRes val photoRes: Int? = null,
-    val cardAccentSeed: Int = 0
+    val cardAccentSeed: Int = 0,
+    val isPaidMember: Boolean = false,
+    val heartsUser: Boolean = false
 )
 
 data class IcebreakerPack(
@@ -177,7 +179,9 @@ object NearbyCatalog {
             interests = listOf("Pottery", "Coffee walks", "Night markets", "Bookstores"),
             favoriteFirstDate = "Espresso flight and browsing a local bookstore",
             photoRes = R.drawable.img_profile_maya_1798300707125,
-            cardAccentSeed = 0
+            cardAccentSeed = 0,
+            isPaidMember = true,
+            heartsUser = true
         ),
         DemoProfile(
             id = "demo_sam",
@@ -199,7 +203,9 @@ object NearbyCatalog {
             interests = listOf("Bookstores", "Gardening", "Board games", "Museums"),
             favoriteFirstDate = "Afternoon museum wander plus pastry tasting",
             photoRes = R.drawable.img_profile_sam_1798300708503,
-            cardAccentSeed = 2
+            cardAccentSeed = 2,
+            isPaidMember = false,
+            heartsUser = true
         ),
         DemoProfile(
             id = "demo_devon",
@@ -221,7 +227,9 @@ object NearbyCatalog {
             interests = listOf("Film photos", "Gaming", "Trivia", "Live music"),
             favoriteFirstDate = "Retro arcade challenge followed by street tacos",
             photoRes = R.drawable.img_profile_devon_1798300708118,
-            cardAccentSeed = 1
+            cardAccentSeed = 1,
+            isPaidMember = true,
+            heartsUser = true
         ),
         DemoProfile(
             id = "demo_priya",
@@ -243,7 +251,9 @@ object NearbyCatalog {
             interests = listOf("Synthwave", "Cooking", "Cycling", "Live music"),
             favoriteFirstDate = "Saturday farmers market and outdoor chai",
             photoRes = null,
-            cardAccentSeed = 0
+            cardAccentSeed = 0,
+            isPaidMember = false,
+            heartsUser = true
         ),
         DemoProfile(
             id = "demo_mateo",
@@ -287,7 +297,9 @@ object NearbyCatalog {
             interests = listOf("Museums", "Synthwave", "Trivia", "Film photos", "Board games"),
             favoriteFirstDate = "Conservatory evening exhibit and a tea shop",
             photoRes = null,
-            cardAccentSeed = 2
+            cardAccentSeed = 2,
+            isPaidMember = true,
+            heartsUser = false
         )
     ).sortedBy { it.approxDistanceKm }
 

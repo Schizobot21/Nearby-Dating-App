@@ -21,9 +21,14 @@ import androidx.room.RoomDatabase
         FollowEntity::class,
         AppNotificationEntity::class,
         LiveStreamEntity::class,
-        LiveChatMessageEntity::class
+        LiveChatMessageEntity::class,
+        UserWalletEntity::class,
+        WalletTransactionEntity::class,
+        CreatorSubscriptionEntity::class,
+        PayoutRequestEntity::class,
+        CreatorSettingsEntity::class
     ],
-    version = 3,
+    version = 5,
     exportSchema = false
 )
 abstract class NearbyDatabase : RoomDatabase() {

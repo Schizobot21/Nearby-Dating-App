@@ -34,10 +34,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Cameraswitch
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.VideocamOff
@@ -81,12 +84,16 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.data.local.LiveChatMessageEntity
 import com.example.data.local.LiveStreamEntity
+import com.example.data.model.DemoProfile
+import com.example.data.model.VirtualGift
+import com.example.ui.components.AnimatedGiftBurstOverlay
 import com.example.ui.components.Cyber3DButton
 import com.example.ui.components.Cyber3DIconButton
 import com.example.ui.components.CyberImageBackdrop
 import com.example.ui.components.LiveCameraPreview
 import com.example.ui.theme.CyberVoid
 import com.example.ui.theme.LaserCrimson
+import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonMagenta
 import kotlinx.coroutines.delay
@@ -105,8 +112,9 @@ private data class FloatingReaction(val id: Long, val emoji: String, val xPercen
 fun GoLiveStudioScreen(
     activeStream: LiveStreamEntity?,
     chatMessages: List<LiveChatMessageEntity>,
+    invitableMembers: List<DemoProfile> = emptyList(),
     glowIntensity: Float,
-    onStartBroadcast: (title: String, category: String) -> Unit,
+    onStartBroadcast: (title: String, category: String, isPrivate: Boolean, allowedViewerIds: List<String>) -> Unit,
     onEndBroadcast: (streamId: String) -> Unit,
     onSendChat: (streamId: String, text: String) -> Unit,
     onTickStream: (streamId: String, sendChat: Boolean) -> Unit,
@@ -133,6 +141,8 @@ fun GoLiveStudioScreen(
     var cameraError by remember { mutableStateOf<String?>(null) }
     var title by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("Chill Chat") }
+    var isPrivateStream by remember { mutableStateOf(false) }
+    val invitedMemberIds = remember { mutableStateListOf<String>() }
     var permissionsAsked by remember { mutableStateOf(false) }
 
     // Re-check permissions if user returns from system app settings
@@ -333,6 +343,64 @@ fun GoLiveStudioScreen(
                             }
                         }
 
+                        Text("Audience (Always Free)", style = MaterialTheme.typography.labelLarge, color = NeonCyan)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = !isPrivateStream,
+                                onClick = { isPrivateStream = false },
+                                leadingIcon = { Icon(Icons.Rounded.Public, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                label = { Text("Public") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = NeonCyan.copy(alpha = 0.25f),
+                                    selectedLabelColor = NeonCyan,
+                                    labelColor = Color.White
+                                ),
+                                modifier = Modifier.testTag("go_live_public_chip")
+                            )
+                            FilterChip(
+                                selected = isPrivateStream,
+                                onClick = { isPrivateStream = true },
+                                leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                label = { Text("Private (${invitedMemberIds.size})") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = NeonMagenta.copy(alpha = 0.28f),
+                                    selectedLabelColor = NeonMagenta,
+                                    labelColor = Color.White
+                                ),
+                                modifier = Modifier.testTag("go_live_private_chip")
+                            )
+                        }
+
+                        if (isPrivateStream) {
+                            Text(
+                                text = "Choose invited member(s):",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.85f)
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                invitableMembers.forEach { member ->
+                                    val selected = member.id in invitedMemberIds
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = {
+                                            if (selected) invitedMemberIds.remove(member.id)
+                                            else invitedMemberIds.add(member.id)
+                                        },
+                                        leadingIcon = if (selected) {
+                                            { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                                        } else null,
+                                        label = { Text(member.name) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = NeonMagenta.copy(alpha = 0.30f),
+                                            selectedLabelColor = Color.White,
+                                            labelColor = Color.White.copy(alpha = 0.85f)
+                                        ),
+                                        modifier = Modifier.testTag("invite_member_${member.id}")
+                                    )
+                                }
+                            }
+                        }
+
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (hasCamera) {
                                 Cyber3DIconButton(
@@ -361,17 +429,34 @@ fun GoLiveStudioScreen(
                                 )
                             }
                             Cyber3DButton(
-                                onClick = { onStartBroadcast(title, category) },
-                                accentColor = LaserCrimson,
-                                secondaryAccent = NeonMagenta,
-                                faceColor = LaserCrimson,
-                                lipColor = Color(0xFF8C0D2E),
+                                onClick = {
+                                    onStartBroadcast(
+                                        title,
+                                        category,
+                                        isPrivateStream,
+                                        if (isPrivateStream) invitedMemberIds.toList() else emptyList()
+                                    )
+                                },
+                                enabled = !isPrivateStream || invitedMemberIds.isNotEmpty(),
+                                accentColor = if (isPrivateStream) NeonMagenta else LaserCrimson,
+                                secondaryAccent = NeonCyan,
+                                faceColor = if (isPrivateStream) NeonMagenta else LaserCrimson,
+                                lipColor = if (isPrivateStream) Color(0xFF6B0F4A) else Color(0xFF8C0D2E),
                                 glowIntensity = glowIntensity,
                                 modifier = Modifier.weight(1f).testTag("start_broadcast_button")
                             ) {
-                                Icon(Icons.Rounded.Sensors, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                Icon(
+                                    imageVector = if (isPrivateStream) Icons.Rounded.Lock else Icons.Rounded.Sensors,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
                                 Spacer(Modifier.width(6.dp))
-                                Text("GO LIVE", color = Color.White, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = if (isPrivateStream) "GO PRIVATE" else "GO LIVE",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
                     }
@@ -435,7 +520,12 @@ fun LiveRoomView(
     onSendChat: (String) -> Unit,
     onTick: (sendSimulatedChat: Boolean) -> Unit,
     onExitOrEnd: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    lastSentGift: VirtualGift? = null,
+    onClearSentGift: () -> Unit = {},
+    onOpenGiftPicker: (() -> Unit)? = null,
+    onBookPrivateShow: (() -> Unit)? = null,
+    privateShowCoins: Int = 500
 ) {
     BackHandler { onExitOrEnd() }
     var draft by remember { mutableStateOf("") }
@@ -497,6 +587,13 @@ fun LiveRoomView(
             FloatingEmojiBubble(reaction = reaction)
         }
 
+        // Animated Virtual Gift Burst Layer
+        AnimatedGiftBurstOverlay(
+            gift = lastSentGift,
+            recipientName = stream.hostName,
+            onFinished = onClearSentGift
+        )
+
         Column(modifier = Modifier.fillMaxSize().padding(14.dp)) {
             // Top HUD: LIVE badge, Host info, Viewer count, Follow button, Close/End
             Row(
@@ -504,14 +601,22 @@ fun LiveRoomView(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Surface(shape = RoundedCornerShape(8.dp), color = LaserCrimson) {
-                    Text(
-                        text = if (isHost) "LIVE" else "LIVE",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
+                Surface(shape = RoundedCornerShape(8.dp), color = if (stream.isPrivate) NeonMagenta else LaserCrimson) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        if (stream.isPrivate) {
+                            Icon(Icons.Rounded.Lock, contentDescription = "Private stream", tint = Color.White, modifier = Modifier.size(12.dp))
+                        }
+                        Text(
+                            text = if (stream.isPrivate) "PRIVATE" else "LIVE",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
                 Surface(
                     shape = RoundedCornerShape(8.dp),
@@ -525,6 +630,22 @@ fun LiveRoomView(
                     ) {
                         Icon(Icons.Rounded.Visibility, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(14.dp))
                         Text("${stream.viewerCount}", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                    }
+                }
+                if (stream.giftCoinTotal > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = CyberVoid.copy(alpha = 0.8f),
+                        border = BorderStroke(1.dp, NeonAmber.copy(alpha = 0.8f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(Icons.Rounded.CardGiftcard, contentDescription = null, tint = NeonAmber, modifier = Modifier.size(13.dp))
+                            Text("%,d".format(stream.giftCoinTotal), style = MaterialTheme.typography.labelSmall, color = NeonAmber, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
                 Spacer(Modifier.weight(1f))
@@ -660,12 +781,13 @@ fun LiveRoomView(
                 }
             }
 
-            // Emoji Reaction Bar
+            // Emoji Reaction Bar + Private 1-on-1 Paid Show Offer (Viewers)
             Row(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                listOf("🔥", "💜", "⚡", "👏", "😍").forEach { emoji ->
+                listOf("🔥", "💜", "⚡", "👏").forEach { emoji ->
                     Surface(
                         shape = CircleShape,
                         color = CyberVoid.copy(alpha = 0.72f),
@@ -674,6 +796,25 @@ fun LiveRoomView(
                     ) {
                         IconButton(onClick = { emitEmoji(emoji) }) {
                             Text(emoji, fontSize = 18.sp)
+                        }
+                    }
+                }
+                if (!isHost && onBookPrivateShow != null) {
+                    Spacer(Modifier.weight(1f))
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = NeonMagenta.copy(alpha = 0.25f),
+                        border = BorderStroke(1.dp, NeonMagenta),
+                        onClick = onBookPrivateShow,
+                        modifier = Modifier.height(48.dp).testTag("live_book_private_show_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(Icons.Rounded.Lock, contentDescription = null, tint = NeonMagenta, modifier = Modifier.size(14.dp))
+                            Text("1-on-1 • $privateShowCoins", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -698,6 +839,17 @@ fun LiveRoomView(
                         .background(CyberVoid.copy(alpha = 0.75f))
                         .testTag("live_chat_input")
                 )
+                if (onOpenGiftPicker != null) {
+                    Cyber3DIconButton(
+                        onClick = onOpenGiftPicker,
+                        accentColor = NeonAmber,
+                        containerColor = CyberVoid.copy(alpha = 0.85f),
+                        glowIntensity = glowIntensity * 0.8f,
+                        modifier = Modifier.testTag("live_gift_button")
+                    ) {
+                        Icon(Icons.Rounded.CardGiftcard, contentDescription = "Send virtual gift", tint = NeonAmber, modifier = Modifier.size(20.dp))
+                    }
+                }
                 Cyber3DIconButton(
                     onClick = {
                         if (draft.isNotBlank()) {

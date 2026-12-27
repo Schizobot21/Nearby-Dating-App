@@ -89,9 +89,13 @@ import com.example.data.local.DiscoveryPreferencesEntity
 import com.example.data.model.DemoProfile
 import com.example.data.model.GenderFilterOption
 import com.example.data.model.NearbyCatalog
+import com.example.data.model.MonetizationCatalog
 import com.example.data.model.RelationshipGoal
+import com.example.data.model.RevenueShareCalculator
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Star
 import com.example.ui.components.BlockReportDialog
 import com.example.ui.components.Cyber3DButton
 import com.example.ui.components.Cyber3DIconButton
@@ -99,9 +103,11 @@ import com.example.ui.components.CyberImageBackdrop
 import com.example.ui.components.ProfilePortraitVisual
 import com.example.ui.components.SimulatedDemoPill
 import com.example.ui.components.neonGlowBorder
+import com.example.ui.theme.CyberMint
 import com.example.ui.theme.CyberMidnight
 import com.example.ui.theme.CyberVoid
 import com.example.ui.theme.LaserCrimson
+import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonMagenta
 import kotlinx.coroutines.launch
@@ -127,6 +133,9 @@ fun DiscoverScreen(
     onResetPassed: () -> Unit,
     onAskIcebreakers: (DemoProfile) -> Unit,
     onBlockOrReport: (DemoProfile, String?) -> Unit,
+    subscribedCreatorIds: Set<String> = emptySet(),
+    onSubscribeCreator: (DemoProfile) -> Unit = {},
+    onSendGiftToProfile: (DemoProfile) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showGridView by remember { mutableStateOf(false) }
@@ -408,6 +417,15 @@ fun DiscoverScreen(
             onReport = {
                 inspectingProfile = null
                 reportTarget = profile
+            },
+            isSubscribed = profile.id in subscribedCreatorIds,
+            onSubscribe = {
+                inspectingProfile = null
+                onSubscribeCreator(profile)
+            },
+            onSendGift = {
+                inspectingProfile = null
+                onSendGiftToProfile(profile)
             }
         )
     }
@@ -663,6 +681,9 @@ private fun SwipeDeckView(
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
                             }
+                            if (topProfile.isPaidMember) {
+                                VipCrownBadge(compact = true)
+                            }
                         }
                         Text(
                             text = topProfile.headline,
@@ -826,6 +847,14 @@ private fun NearbyGridTile(
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                     )
                 }
+                if (profile.isPaidMember) {
+                    VipCrownBadge(
+                        compact = true,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                    )
+                }
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
@@ -892,7 +921,10 @@ private fun ProfileDetailBottomSheet(
     onPass: () -> Unit,
     onLike: () -> Unit,
     onIcebreakers: () -> Unit,
-    onReport: () -> Unit
+    onReport: () -> Unit,
+    isSubscribed: Boolean = false,
+    onSubscribe: () -> Unit = {},
+    onSendGift: () -> Unit = {}
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -955,6 +987,43 @@ private fun ProfileDetailBottomSheet(
                     color = if (following) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.Bold
                 )
+            }
+
+            // Creator Subscribe + Virtual Gift Row
+            val offer = MonetizationCatalog.offerForCreator(profile.id, profile.name, "@${profile.name.lowercase()}")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Cyber3DButton(
+                    onClick = onSubscribe,
+                    accentColor = if (isSubscribed) CyberMint else NeonMagenta,
+                    secondaryAccent = NeonCyan,
+                    faceColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    glowIntensity = glowIntensity * 0.65f,
+                    modifier = Modifier.weight(1.3f).testTag("detail_subscribe_button")
+                ) {
+                    Icon(Icons.Rounded.Star, contentDescription = null, tint = if (isSubscribed) CyberMint else NeonMagenta, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = if (isSubscribed) "Subscribed" else "Sub ${RevenueShareCalculator.formatUsd(offer.monthlyPriceCents)}",
+                        color = if (isSubscribed) CyberMint else NeonMagenta,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+                Cyber3DButton(
+                    onClick = onSendGift,
+                    accentColor = NeonAmber,
+                    secondaryAccent = NeonMagenta,
+                    faceColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    glowIntensity = glowIntensity * 0.65f,
+                    modifier = Modifier.weight(1f).testTag("detail_send_gift_button")
+                ) {
+                    Icon(Icons.Rounded.CardGiftcard, contentDescription = null, tint = NeonAmber, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Gift", color = NeonAmber, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                }
             }
 
             FlowRow(

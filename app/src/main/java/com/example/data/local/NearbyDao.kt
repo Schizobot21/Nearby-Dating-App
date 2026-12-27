@@ -159,4 +159,44 @@ interface NearbyDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertLiveChatMessages(messages: List<LiveChatMessageEntity>)
+
+    // ---- Monetization: Wallet, Ledger, Subscriptions, Payouts & Creator Settings ----
+    @Query("SELECT * FROM user_wallet WHERE id = 1")
+    fun observeWallet(): Flow<UserWalletEntity?>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertWallet(wallet: UserWalletEntity)
+
+    @Query("SELECT * FROM wallet_transactions ORDER BY timestamp DESC")
+    fun observeTransactions(): Flow<List<WalletTransactionEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTransaction(tx: WalletTransactionEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTransactions(txs: List<WalletTransactionEntity>)
+
+    @Query("SELECT * FROM creator_subscriptions WHERE active = 1 ORDER BY startedAt DESC")
+    fun observeSubscriptions(): Flow<List<CreatorSubscriptionEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSubscription(sub: CreatorSubscriptionEntity)
+
+    @Query("DELETE FROM creator_subscriptions WHERE creatorId = :creatorId")
+    suspend fun deleteSubscription(creatorId: String)
+
+    @Query("SELECT * FROM payout_requests ORDER BY requestedAt DESC")
+    fun observePayoutRequests(): Flow<List<PayoutRequestEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPayoutRequest(request: PayoutRequestEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPayoutRequests(requests: List<PayoutRequestEntity>)
+
+    @Query("SELECT * FROM creator_monetization_settings WHERE id = 1")
+    fun observeCreatorSettings(): Flow<CreatorSettingsEntity?>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCreatorSettings(settings: CreatorSettingsEntity)
 }

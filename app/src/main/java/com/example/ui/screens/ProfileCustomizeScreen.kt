@@ -42,10 +42,12 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.DynamicFeed
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Sensors
+import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -90,8 +92,11 @@ import com.example.ui.components.CyberImageBackdrop
 import com.example.ui.components.GalleryFifteenSlotGrid
 import com.example.ui.components.PhotoCarouselDialog
 import com.example.ui.components.neonGlowBorder
+import com.example.data.model.RevenueShareCalculator
+import com.example.ui.theme.CyberMint
 import com.example.ui.theme.CyberVoid
 import com.example.ui.theme.LaserCrimson
+import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonMagenta
 import com.example.viewmodel.BioPolishState
@@ -134,6 +139,14 @@ fun ProfileCustomizeScreen(
     onSharePost: (PulsePostEntity) -> Unit = {},
     onAddPostComment: (postId: String, text: String) -> Unit = { _, _ -> },
     onOpenGoLive: () -> Unit = {},
+    isPaidMember: Boolean = false,
+    onlyVisibleToPaidMembers: Boolean = false,
+    onOpenPaywall: () -> Unit = {},
+    coinBalance: Int = 0,
+    pendingCreatorCents: Long = 0L,
+    onOpenWallet: () -> Unit = {},
+    onOpenCreatorDashboard: () -> Unit = {},
+    onGiftPhoto: ((GalleryPhotoEntity) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -227,8 +240,46 @@ fun ProfileCustomizeScreen(
                     onTapFollowing = { showFollowSheetMode = "following" },
                     onEditProfile = { showEditSheet = true },
                     onNewPost = { showPostComposer = true },
-                    onGoLive = onOpenGoLive
+                    onGoLive = onOpenGoLive,
+                    isPaidMember = isPaidMember,
+                    onlyVisibleToPaidMembers = onlyVisibleToPaidMembers,
+                    onOpenPaywall = onOpenPaywall
                 )
+            }
+
+            // 1.5. WALLET & CREATOR STUDIO QUICK BAR
+            item(key = "monetization_quick_bar") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Cyber3DButton(
+                        onClick = onOpenWallet,
+                        accentColor = NeonAmber,
+                        secondaryAccent = NeonMagenta,
+                        faceColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        glowIntensity = glowIntensity * 0.65f,
+                        modifier = Modifier.weight(1f).testTag("profile_open_wallet_button")
+                    ) {
+                        Icon(Icons.Rounded.MonetizationOn, contentDescription = null, tint = NeonAmber, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("%,d Coins".format(coinBalance), color = NeonAmber, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                    }
+                    Cyber3DButton(
+                        onClick = onOpenCreatorDashboard,
+                        accentColor = CyberMint,
+                        secondaryAccent = NeonCyan,
+                        faceColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        glowIntensity = glowIntensity * 0.65f,
+                        modifier = Modifier.weight(1f).testTag("profile_open_creator_studio_button")
+                    ) {
+                        Icon(Icons.Rounded.TrendingUp, contentDescription = null, tint = CyberMint, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Studio ${RevenueShareCalculator.formatUsd(pendingCreatorCents)}", color = CyberMint, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
             }
 
             // 2. CLEAN 4-TAB SOCIAL MENU: Posts | Photos | About | Style
@@ -738,7 +789,8 @@ fun ProfileCustomizeScreen(
             onDismiss = { carouselStartIndex = null },
             onToggleLike = onToggleLikeGalleryPhoto,
             onAddComment = onAddPhotoComment,
-            onDeletePhoto = onDeleteGalleryPhoto
+            onDeletePhoto = onDeleteGalleryPhoto,
+            onSendGiftClick = onGiftPhoto
         )
     }
 
@@ -778,7 +830,10 @@ private fun SocialProfileHero(
     onTapFollowing: () -> Unit,
     onEditProfile: () -> Unit,
     onNewPost: () -> Unit,
-    onGoLive: () -> Unit
+    onGoLive: () -> Unit,
+    isPaidMember: Boolean = false,
+    onlyVisibleToPaidMembers: Boolean = false,
+    onOpenPaywall: () -> Unit = {}
 ) {
     val bgPreset = profile.backgroundPreset()
     val effectiveGlow = (style.glowDp / 16f) * globalGlow
@@ -930,6 +985,45 @@ private fun SocialProfileHero(
                             ) {
                                 Icon(Icons.Rounded.Verified, contentDescription = null, tint = NeonMagenta, modifier = Modifier.size(13.dp))
                                 Text("18+", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        if (isPaidMember) {
+                            VipCrownBadge(
+                                modifier = Modifier
+                                    .clickable(onClick = onOpenPaywall)
+                                    .testTag("profile_vip_badge")
+                            )
+                        } else {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = VipGold.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, VipGold.copy(alpha = 0.65f)),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable(onClick = onOpenPaywall)
+                                    .testTag("profile_get_vip_chip")
+                            ) {
+                                Text(
+                                    text = "Get VIP",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VipGold,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        if (isPaidMember && onlyVisibleToPaidMembers) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = NeonCyan.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.6f))
+                            ) {
+                                Text(
+                                    text = "VIP Only",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = NeonCyan,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                )
                             }
                         }
                         if (profile.zipCode.isNotBlank()) {

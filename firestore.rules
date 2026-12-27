@@ -1,0 +1,361 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Shared Hardened Helpers ----
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // ---- Entity Validation Helpers ----
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.username is string && data.username.size() >= 2 && data.username.size() <= 40 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             data.age is int && data.age >= 18 && data.age <= 99 &&
+             isOptionalString(data, 'headline', 140) &&
+             isOptionalString(data, 'bio', 600) &&
+             isOptionalString(data, 'genderIdentity', 40) &&
+             isOptionalString(data, 'sexualOrientation', 40) &&
+             isOptionalString(data, 'zipCode', 20) &&
+             isOptionalString(data, 'height', 20) &&
+             isOptionalString(data, 'bodyType', 40) &&
+             isOptionalString(data, 'eyeColor', 30) &&
+             isOptionalString(data, 'race', 60) &&
+             (!('interests' in data) || (data.interests is list && data.interests.size() <= 30 && (data.interests.size() == 0 || data.interests[0] is string))) &&
+             data.vipActive is bool &&
+             data.vipTier in ['NONE', 'MONTHLY', 'ANNUAL'] &&
+             data.onlyVisibleToVip is bool &&
+             data.termsAccepted is bool &&
+             data.termsVersion is string && data.termsVersion.size() >= 1 && data.termsVersion.size() <= 20 &&
+             data.analyticsOptIn is bool &&
+             data.crashDiagnosticsOptIn is bool &&
+             data.locationOptIn is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidUserConsent(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.termsVersion is string && data.termsVersion.size() >= 1 && data.termsVersion.size() <= 20 &&
+             data.privacyVersion is string && data.privacyVersion.size() >= 1 && data.privacyVersion.size() <= 20 &&
+             data.acceptedAdult is bool &&
+             data.acceptedTerms is bool && data.acceptedTerms == true &&
+             data.analyticsOptIn is bool &&
+             data.crashDiagnosticsOptIn is bool &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidPrivateMessage(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.profileId is string && data.profileId.size() >= 1 && data.profileId.size() <= 100 &&
+             data.fromUser is bool &&
+             data.content is string && data.content.size() <= 1500 &&
+             isOptionalString(data, 'imageUri', 500) &&
+             data.readFlag is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidHeartInteraction(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.profileId is string && data.profileId.size() >= 1 && data.profileId.size() <= 100 &&
+             data.interactionStatus in ['LIKED', 'PASSED', 'MATCHED', 'BLOCKED', 'REPORTED'] &&
+             isOptionalString(data, 'reportReason', 240) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDirectoryStream(data) {
+      return data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+             data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 60 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 30 &&
+             data.privateStream is bool &&
+             data.allowedViewerIds is list && data.allowedViewerIds.size() <= 50 &&
+             (data.allowedViewerIds.size() == 0 || data.allowedViewerIds[0] is string) &&
+             data.liveActive is bool &&
+             data.viewerCount is int && data.viewerCount >= 0 && data.viewerCount <= 100000 &&
+             data.peakViewers is int && data.peakViewers >= 0 && data.peakViewers <= 100000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSafetyReport(data) {
+      return data.reporterUid is string && data.reporterUid == request.auth.uid &&
+             data.targetProfileId is string && data.targetProfileId.size() >= 1 && data.targetProfileId.size() <= 100 &&
+             data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 300 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidWallet(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.coinBalance is int && data.coinBalance >= 0 &&
+             data.lifetimeCoinsPurchased is int && data.lifetimeCoinsPurchased >= 0 &&
+             data.lifetimeCoinsSpent is int && data.lifetimeCoinsSpent >= 0 &&
+             data.pendingCreatorCents is int && data.pendingCreatorCents >= 0 &&
+             data.lifetimeCreatorCents is int && data.lifetimeCreatorCents >= 0 &&
+             data.totalPaidOutCents is int && data.totalPaidOutCents >= 0 &&
+             data.giftEarningsCents is int && data.giftEarningsCents >= 0 &&
+             data.subscriptionEarningsCents is int && data.subscriptionEarningsCents >= 0 &&
+             data.privateShowEarningsCents is int && data.privateShowEarningsCents >= 0 &&
+             data.referralInvitesCount is int && data.referralInvitesCount >= 0 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWalletTransaction(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.txType is string && data.txType.size() >= 1 && data.txType.size() <= 40 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.counterpartyName is string && data.counterpartyName.size() <= 80 &&
+             data.targetId is string && data.targetId.size() <= 120 &&
+             data.coinDelta is int &&
+             data.grossCents is int && data.grossCents >= 0 &&
+             data.creatorShareCents is int && data.creatorShareCents >= 0 &&
+             data.platformShareCents is int && data.platformShareCents >= 0 &&
+             data.txStatus in ['COMPLETED', 'PENDING', 'REVERSED'] &&
+             isOptionalString(data, 'giftId', 40) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidSubscription(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.creatorId is string && data.creatorId.size() >= 1 && data.creatorId.size() <= 100 &&
+             data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 60 &&
+             data.creatorHandle is string && data.creatorHandle.size() >= 1 && data.creatorHandle.size() <= 40 &&
+             data.monthlyPriceCents is int && data.monthlyPriceCents >= 499 && data.monthlyPriceCents <= 4999 &&
+             data.subActive is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPayoutRequest(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.amountCents is int && data.amountCents >= 5000 &&
+             data.destinationLabel is string && data.destinationLabel.size() >= 1 && data.destinationLabel.size() <= 80 &&
+             data.payoutStatus in ['PENDING', 'PROCESSING', 'COMPLETED', 'REJECTED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCreatorSettings(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.monthlySubPriceCents is int && data.monthlySubPriceCents >= 499 && data.monthlySubPriceCents <= 4999 &&
+             data.privateShowRateCoins is int && data.privateShowRateCoins >= 50 && data.privateShowRateCoins <= 50000 &&
+             data.privateShowsEnabled is bool &&
+             data.subscriberOnlyLivesEnabled is bool &&
+             data.referralCode is string && data.referralCode.size() <= 40 &&
+             data.payoutMethodLabel is string && data.payoutMethodLabel.size() <= 80 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // ---- /users/{userId} (Owner-Only PII & Profile Isolation) ----
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().keys().hasAll(['userId', 'username', 'displayName', 'age', 'vipActive', 'vipTier', 'onlyVisibleToVip', 'termsAccepted', 'termsVersion', 'analyticsOptIn', 'crashDiagnosticsOptIn', 'locationOptIn', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'username', 'displayName', 'age', 'headline', 'bio', 'genderIdentity', 'sexualOrientation', 'zipCode', 'height', 'bodyType', 'eyeColor', 'race', 'interests', 'vipActive', 'vipTier', 'onlyVisibleToVip', 'termsAccepted', 'termsVersion', 'analyticsOptIn', 'crashDiagnosticsOptIn', 'locationOptIn', 'createdAt', 'updatedAt']);
+
+      allow update: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['username', 'displayName', 'age', 'headline', 'bio', 'genderIdentity', 'sexualOrientation', 'zipCode', 'height', 'bodyType', 'eyeColor', 'race', 'interests', 'vipActive', 'vipTier', 'onlyVisibleToVip', 'termsAccepted', 'termsVersion', 'analyticsOptIn', 'crashDiagnosticsOptIn', 'locationOptIn', 'updatedAt']);
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      // ---- /users/{userId}/consents/{consentId} ----
+      match /consents/{consentId} {
+        allow get: if isValidId(consentId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(consentId) &&
+                         isOwner(userId) &&
+                         isValidUserConsent(incoming()) &&
+                         incoming().keys().hasAll(['userId', 'termsVersion', 'privacyVersion', 'acceptedAdult', 'acceptedTerms', 'analyticsOptIn', 'crashDiagnosticsOptIn', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'termsVersion', 'privacyVersion', 'acceptedAdult', 'acceptedTerms', 'analyticsOptIn', 'crashDiagnosticsOptIn', 'createdAt']);
+        allow update: if false;
+        allow delete: if isValidId(consentId) && isOwner(userId);
+      }
+
+      // ---- /users/{userId}/messages/{messageId} ----
+      match /messages/{messageId} {
+        allow get: if isValidId(messageId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(messageId) &&
+                         isOwner(userId) &&
+                         isValidPrivateMessage(incoming()) &&
+                         incoming().keys().hasAll(['userId', 'profileId', 'fromUser', 'content', 'readFlag', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'profileId', 'fromUser', 'content', 'imageUri', 'readFlag', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(messageId) &&
+                         isOwner(userId) &&
+                         isValidPrivateMessage(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['readFlag', 'updatedAt']);
+        allow delete: if isValidId(messageId) && isOwner(userId);
+      }
+
+      // ---- /users/{userId}/interactions/{profileId} ----
+      match /interactions/{profileId} {
+        allow get: if isValidId(profileId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(profileId) &&
+                         isOwner(userId) &&
+                         isValidHeartInteraction(incoming()) &&
+                         incoming().keys().hasAll(['userId', 'profileId', 'interactionStatus', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'profileId', 'interactionStatus', 'reportReason', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(profileId) &&
+                         isOwner(userId) &&
+                         isValidHeartInteraction(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().profileId == existing().profileId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['interactionStatus', 'reportReason', 'updatedAt']);
+        allow delete: if isValidId(profileId) && isOwner(userId);
+      }
+
+      // ---- /users/{userId}/wallet/{docId} ----
+      match /wallet/{docId} {
+        allow get: if isValidId(docId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create, update: if isValidId(docId) &&
+                                 isOwner(userId) &&
+                                 isValidWallet(incoming()) &&
+                                 incoming().keys().hasAll(['userId', 'coinBalance', 'lifetimeCoinsPurchased', 'lifetimeCoinsSpent', 'pendingCreatorCents', 'lifetimeCreatorCents', 'totalPaidOutCents', 'giftEarningsCents', 'subscriptionEarningsCents', 'privateShowEarningsCents', 'referralInvitesCount', 'updatedAt']) &&
+                                 incoming().keys().hasOnly(['userId', 'coinBalance', 'lifetimeCoinsPurchased', 'lifetimeCoinsSpent', 'pendingCreatorCents', 'lifetimeCreatorCents', 'totalPaidOutCents', 'giftEarningsCents', 'subscriptionEarningsCents', 'privateShowEarningsCents', 'referralInvitesCount', 'updatedAt']);
+        allow delete: if isValidId(docId) && isOwner(userId);
+      }
+
+      // ---- /users/{userId}/transactions/{txId} (Immutable Ledger) ----
+      match /transactions/{txId} {
+        allow get: if isValidId(txId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(txId) &&
+                         isOwner(userId) &&
+                         isValidWalletTransaction(incoming()) &&
+                         incoming().keys().hasAll(['userId', 'txType', 'title', 'counterpartyName', 'targetId', 'coinDelta', 'grossCents', 'creatorShareCents', 'platformShareCents', 'txStatus', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'txType', 'title', 'counterpartyName', 'targetId', 'coinDelta', 'grossCents', 'creatorShareCents', 'platformShareCents', 'txStatus', 'giftId', 'createdAt']);
+        allow update: if false;
+        allow delete: if isValidId(txId) && isOwner(userId);
+      }
+
+      // ---- /users/{userId}/subscriptions/{creatorId} ----
+      match /subscriptions/{creatorId} {
+        allow get: if isValidId(creatorId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(creatorId) &&
+                         isOwner(userId) &&
+                         isValidSubscription(incoming()) &&
+                         incoming().keys().hasAll(['userId', 'creatorId', 'creatorName', 'creatorHandle', 'monthlyPriceCents', 'subActive', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'creatorId', 'creatorName', 'creatorHandle', 'monthlyPriceCents', 'subActive', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(creatorId) &&
+                         isOwner(userId) &&
+                         isValidSubscription(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().creatorId == existing().creatorId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['subActive', 'monthlyPriceCents', 'updatedAt']);
+        allow delete: if isValidId(creatorId) && isOwner(userId);
+      }
+
+      // ---- /users/{userId}/payouts/{payoutId} ----
+      match /payouts/{payoutId} {
+        allow get: if isValidId(payoutId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(payoutId) &&
+                         isOwner(userId) &&
+                         isValidPayoutRequest(incoming()) &&
+                         incoming().keys().hasAll(['userId', 'amountCents', 'destinationLabel', 'payoutStatus', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'amountCents', 'destinationLabel', 'payoutStatus', 'createdAt', 'updatedAt']);
+        allow update: if false;
+        allow delete: if isValidId(payoutId) && isOwner(userId);
+      }
+
+      // ---- /users/{userId}/creator_settings/{docId} ----
+      match /creator_settings/{docId} {
+        allow get: if isValidId(docId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create, update: if isValidId(docId) &&
+                                 isOwner(userId) &&
+                                 isValidCreatorSettings(incoming()) &&
+                                 incoming().keys().hasAll(['userId', 'monthlySubPriceCents', 'privateShowRateCoins', 'privateShowsEnabled', 'subscriberOnlyLivesEnabled', 'referralCode', 'payoutMethodLabel', 'updatedAt']) &&
+                                 incoming().keys().hasOnly(['userId', 'monthlySubPriceCents', 'privateShowRateCoins', 'privateShowsEnabled', 'subscriberOnlyLivesEnabled', 'referralCode', 'payoutMethodLabel', 'updatedAt']);
+        allow delete: if isValidId(docId) && isOwner(userId);
+      }
+    }
+
+    // ---- /live_directory/{streamId} (Public + Invite-Only Private Streams) ----
+    match /live_directory/{streamId} {
+      allow get: if isValidId(streamId) && isSignedIn() && (
+        existing().hostUid == request.auth.uid ||
+        existing().privateStream == false ||
+        request.auth.uid in existing().allowedViewerIds
+      );
+      allow list: if isSignedIn() && (
+        resource.data.hostUid == request.auth.uid ||
+        resource.data.privateStream == false ||
+        request.auth.uid in resource.data.allowedViewerIds
+      );
+      allow create: if isValidId(streamId) &&
+                       isSignedIn() &&
+                       incoming().hostUid == request.auth.uid &&
+                       isValidDirectoryStream(incoming()) &&
+                       incoming().keys().hasAll(['hostUid', 'hostName', 'title', 'category', 'privateStream', 'allowedViewerIds', 'liveActive', 'viewerCount', 'peakViewers', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['hostUid', 'hostName', 'title', 'category', 'privateStream', 'allowedViewerIds', 'liveActive', 'viewerCount', 'peakViewers', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(streamId) &&
+                       isSignedIn() &&
+                       existing().hostUid == request.auth.uid &&
+                       isValidDirectoryStream(incoming()) &&
+                       incoming().hostUid == existing().hostUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'privateStream', 'allowedViewerIds', 'liveActive', 'viewerCount', 'peakViewers', 'updatedAt']);
+      allow delete: if isValidId(streamId) && isSignedIn() && existing().hostUid == request.auth.uid;
+    }
+
+    // ---- /safety_reports/{reportId} ----
+    match /safety_reports/{reportId} {
+      allow get: if isValidId(reportId) && isSignedIn() && existing().reporterUid == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.reporterUid == request.auth.uid;
+      allow create: if isValidId(reportId) &&
+                       isSignedIn() &&
+                       isValidSafetyReport(incoming()) &&
+                       incoming().keys().hasAll(['reporterUid', 'targetProfileId', 'reason', 'createdAt']) &&
+                       incoming().keys().hasOnly(['reporterUid', 'targetProfileId', 'reason', 'createdAt']);
+      allow update, delete: if false;
+    }
+  }
+}

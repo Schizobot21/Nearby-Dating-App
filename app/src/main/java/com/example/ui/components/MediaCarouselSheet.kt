@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.AddAPhoto
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material3.HorizontalDivider
@@ -63,6 +64,7 @@ import com.example.data.local.GalleryPhotoEntity
 import com.example.data.local.PhotoCommentEntity
 import com.example.ui.theme.CyberVoid
 import com.example.ui.theme.LaserCrimson
+import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonMagenta
 import kotlin.math.absoluteValue
@@ -224,6 +226,24 @@ fun GalleryFifteenSlotGrid(
                                                 )
                                             }
                                         }
+                                        if (photo.giftCoinTotal > 0) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.CardGiftcard,
+                                                    contentDescription = null,
+                                                    tint = NeonAmber,
+                                                    modifier = Modifier.size(10.dp)
+                                                )
+                                                Text(
+                                                    text = "${photo.giftCoinTotal}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = NeonAmber
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                                 // Tiny slot badge top-right
@@ -298,7 +318,8 @@ fun PhotoCarouselDialog(
     onDismiss: () -> Unit,
     onToggleLike: (GalleryPhotoEntity) -> Unit,
     onAddComment: (photoId: String, text: String) -> Unit,
-    onDeletePhoto: (photoId: String) -> Unit
+    onDeletePhoto: (photoId: String) -> Unit,
+    onSendGiftClick: ((GalleryPhotoEntity) -> Unit)? = null
 ) {
     if (photos.isEmpty()) {
         onDismiss()
@@ -424,34 +445,58 @@ fun PhotoCarouselDialog(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${currentComments.size} ${if (currentComments.size == 1) "comment" else "comments"}",
+                                    text = if (currentPhoto.giftCoinTotal > 0) {
+                                        "${currentComments.size} ${if (currentComments.size == 1) "comment" else "comments"} • 🎁 ${currentPhoto.giftCoinTotal}"
+                                    } else {
+                                        "${currentComments.size} ${if (currentComments.size == 1) "comment" else "comments"}"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (currentPhoto.giftCoinTotal > 0) NeonAmber else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Cyber3DButton(
-                                onClick = { onToggleLike(currentPhoto) },
-                                accentColor = if (currentPhoto.likedByUser) NeonMagenta else NeonCyan,
-                                secondaryAccent = NeonMagenta,
-                                faceColor = if (currentPhoto.likedByUser) NeonMagenta else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                lipDepth = 3.dp,
-                                glowIntensity = glowIntensity * 0.7f,
-                                modifier = Modifier
-                                    .width(106.dp)
-                                    .testTag("photo_like_button")
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(
-                                    imageVector = if (currentPhoto.likedByUser) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
-                                    contentDescription = "Like this photo",
-                                    tint = if (currentPhoto.likedByUser) CyberVoid else NeonMagenta,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(5.dp))
-                                Text(
-                                    text = "${currentPhoto.likeCount}",
-                                    color = if (currentPhoto.likedByUser) CyberVoid else MaterialTheme.colorScheme.onSurface,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                if (onSendGiftClick != null) {
+                                    Cyber3DIconButton(
+                                        onClick = { onSendGiftClick(currentPhoto) },
+                                        accentColor = NeonAmber,
+                                        glowIntensity = glowIntensity * 0.7f,
+                                        modifier = Modifier.testTag("photo_gift_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CardGiftcard,
+                                            contentDescription = "Send gift on this photo",
+                                            tint = NeonAmber,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                Cyber3DButton(
+                                    onClick = { onToggleLike(currentPhoto) },
+                                    accentColor = if (currentPhoto.likedByUser) NeonMagenta else NeonCyan,
+                                    secondaryAccent = NeonMagenta,
+                                    faceColor = if (currentPhoto.likedByUser) NeonMagenta else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    lipDepth = 3.dp,
+                                    glowIntensity = glowIntensity * 0.7f,
+                                    modifier = Modifier
+                                        .width(96.dp)
+                                        .testTag("photo_like_button")
+                                ) {
+                                    Icon(
+                                        imageVector = if (currentPhoto.likedByUser) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                                        contentDescription = "Like this photo",
+                                        tint = if (currentPhoto.likedByUser) CyberVoid else NeonMagenta,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(
+                                        text = "${currentPhoto.likeCount}",
+                                        color = if (currentPhoto.likedByUser) CyberVoid else MaterialTheme.colorScheme.onSurface,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
 
