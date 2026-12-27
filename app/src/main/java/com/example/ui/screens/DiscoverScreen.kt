@@ -90,7 +90,11 @@ import com.example.data.model.DemoProfile
 import com.example.data.model.GenderFilterOption
 import com.example.data.model.NearbyCatalog
 import com.example.data.model.RelationshipGoal
+import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Check
 import com.example.ui.components.BlockReportDialog
+import com.example.ui.components.Cyber3DButton
+import com.example.ui.components.Cyber3DIconButton
 import com.example.ui.components.CyberImageBackdrop
 import com.example.ui.components.ProfilePortraitVisual
 import com.example.ui.components.SimulatedDemoPill
@@ -112,6 +116,9 @@ fun DiscoverScreen(
     userInterests: Set<String>,
     activeFilterCount: Int,
     glowIntensity: Float,
+    darkMode: Boolean = true,
+    isFollowing: (String) -> Boolean = { false },
+    onToggleFollow: (profileId: String, name: String, handle: String) -> Unit = { _, _, _ -> },
     onLocationPermissionResult: (Boolean) -> Unit,
     onSavePreferences: (DiscoveryPreferencesEntity) -> Unit,
     onResetPreferences: () -> Unit,
@@ -133,10 +140,14 @@ fun DiscoverScreen(
     )
 
     Box(modifier = modifier.fillMaxSize()) {
-        CyberImageBackdrop(
-            imageRes = R.drawable.img_cyber_grid,
-            scrimAlpha = 0.86f
-        )
+        if (darkMode) {
+            CyberImageBackdrop(
+                imageRes = R.drawable.img_cyber_grid,
+                scrimAlpha = 0.86f
+            )
+        } else {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+        }
 
         Column(modifier = Modifier.fillMaxSize()) {
         // Header Row
@@ -150,7 +161,7 @@ fun DiscoverScreen(
                 Text(
                     text = "DISCOVER",
                     style = MaterialTheme.typography.headlineMedium,
-                    color = NeonCyan
+                    color = MaterialTheme.colorScheme.primary
                 )
                 Text(
                     text = if (preferences.locationEnabled) {
@@ -172,7 +183,7 @@ fun DiscoverScreen(
                     Icon(
                         imageVector = Icons.Outlined.LocationOn,
                         contentDescription = "Enable approximate location",
-                        tint = NeonCyan
+                        tint = MaterialTheme.colorScheme.primary
                     )
                 }
             }
@@ -238,13 +249,13 @@ fun DiscoverScreen(
             if (profiles.isNotEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = NeonMagenta.copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, NeonMagenta.copy(alpha = 0.6f))
+                    color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f))
                 ) {
                     Text(
                         text = if (!showGridView) "1 / ${profiles.size}" else "${profiles.size} near",
                         style = MaterialTheme.typography.labelSmall,
-                        color = NeonMagenta,
+                        color = MaterialTheme.colorScheme.secondary,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                     )
                 }
@@ -282,19 +293,31 @@ fun DiscoverScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             OutlinedButton(
                                 onClick = { showFilterSheet = true },
-                                modifier = Modifier.testTag("empty_open_filters_button")
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("empty_open_filters_button")
                             ) { Text("Filters") }
-                            Button(
+                            Cyber3DButton(
                                 onClick = onResetPassed,
-                                colors = ButtonDefaults.buttonColors(containerColor = NeonCyan, contentColor = CyberVoid),
-                                modifier = Modifier.testTag("empty_refresh_deck_button")
+                                accentColor = NeonCyan,
+                                secondaryAccent = NeonMagenta,
+                                faceColor = NeonCyan,
+                                glowIntensity = glowIntensity,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("empty_refresh_deck_button")
                             ) {
-                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Rounded.Refresh, contentDescription = null, tint = CyberVoid, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Refresh")
+                                Text("Refresh", color = CyberVoid, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -326,7 +349,7 @@ fun DiscoverScreen(
                     Text(
                         text = "${profiles.size} nearby • closest first",
                         style = MaterialTheme.typography.labelMedium,
-                        color = NeonCyan,
+                        color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
                     )
                 }
@@ -363,7 +386,13 @@ fun DiscoverScreen(
         ProfileDetailBottomSheet(
             profile = profile,
             userInterests = userInterests,
+            following = isFollowing(profile.id),
+            glowIntensity = glowIntensity,
             onDismiss = { inspectingProfile = null },
+            onToggleFollow = {
+                val handle = "@${profile.name.lowercase().replace(" ", "_")}"
+                onToggleFollow(profile.id, profile.name, handle)
+            },
             onPass = {
                 inspectingProfile = null
                 onPassProfile(profile)
@@ -664,85 +693,73 @@ private fun SwipeDeckView(
             }
         }
 
-        // Tactile X / AI Opener / Heart Action Controls
+        // Tactile 3D X / AI Opener / Heart Action Controls
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 4.dp),
+                .padding(vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // X (Swipe Left / Pass)
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(2.dp, LaserCrimson),
-                modifier = Modifier
-                    .size(64.dp)
-                    .clip(CircleShape)
-                    .clickable {
-                        scope.launch {
-                            offsetX.animateTo(-900f)
-                            onPass(topProfile)
-                        }
+            // 3D X (Swipe Left / Pass)
+            Cyber3DIconButton(
+                onClick = {
+                    scope.launch {
+                        offsetX.animateTo(-900f)
+                        onPass(topProfile)
                     }
-                    .testTag("swipe_pass_x_button")
+                },
+                size = 66.dp,
+                accentColor = LaserCrimson,
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                glowIntensity = glowIntensity,
+                modifier = Modifier.testTag("swipe_pass_x_button")
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Pass on ${topProfile.name}",
-                        tint = LaserCrimson,
-                        modifier = Modifier.size(32.dp)
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Pass on ${topProfile.name}",
+                    tint = LaserCrimson,
+                    modifier = Modifier.size(32.dp)
+                )
             }
 
-            // Optional AI Opener Button
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                border = BorderStroke(1.5.dp, NeonCyan),
-                modifier = Modifier
-                    .size(52.dp)
-                    .clip(CircleShape)
-                    .clickable { onAskIcebreakers(topProfile) }
-                    .testTag("swipe_ai_opener_button")
+            // 3D Optional AI Opener Button
+            Cyber3DIconButton(
+                onClick = { onAskIcebreakers(topProfile) },
+                size = 54.dp,
+                accentColor = NeonCyan,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                glowIntensity = glowIntensity,
+                modifier = Modifier.testTag("swipe_ai_opener_button")
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = "Ask AI for icebreakers",
-                        tint = NeonCyan,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = "Ask AI for icebreakers",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp)
+                )
             }
 
-            // Heart (Like / Match)
-            Surface(
-                shape = CircleShape,
-                color = NeonMagentaContainerSafe,
-                border = BorderStroke(2.dp, NeonMagenta),
-                modifier = Modifier
-                    .size(64.dp)
-                    .clip(CircleShape)
-                    .clickable {
-                        scope.launch {
-                            offsetX.animateTo(900f)
-                            onLike(topProfile)
-                        }
+            // 3D Heart (Like / Match)
+            Cyber3DIconButton(
+                onClick = {
+                    scope.launch {
+                        offsetX.animateTo(900f)
+                        onLike(topProfile)
                     }
-                    .testTag("swipe_like_heart_button")
+                },
+                size = 66.dp,
+                accentColor = NeonMagenta,
+                containerColor = NeonMagentaContainerSafe,
+                glowIntensity = glowIntensity,
+                modifier = Modifier.testTag("swipe_like_heart_button")
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Favorite,
-                        contentDescription = "Like ${topProfile.name}",
-                        tint = NeonMagenta,
-                        modifier = Modifier.size(32.dp)
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Rounded.Favorite,
+                    contentDescription = "Like ${topProfile.name}",
+                    tint = NeonMagenta,
+                    modifier = Modifier.size(32.dp)
+                )
             }
         }
     }
@@ -868,7 +885,10 @@ private fun NearbyGridTile(
 private fun ProfileDetailBottomSheet(
     profile: DemoProfile,
     userInterests: Set<String>,
+    following: Boolean,
+    glowIntensity: Float,
     onDismiss: () -> Unit,
+    onToggleFollow: () -> Unit,
     onPass: () -> Unit,
     onLike: () -> Unit,
     onIcebreakers: () -> Unit,
@@ -903,15 +923,39 @@ private fun ProfileDetailBottomSheet(
                     Text(
                         "${profile.pronouns} • ~${profile.approxDistanceKm} km • ZIP ${profile.zipArea}",
                         style = MaterialTheme.typography.labelMedium,
-                        color = NeonCyan
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
                 IconButton(onClick = onReport) {
                     Icon(Icons.Rounded.ReportProblem, contentDescription = "Block or report", tint = LaserCrimson)
                 }
             }
-            Text(profile.headline, style = MaterialTheme.typography.titleSmall, color = NeonMagenta)
+            Text(profile.headline, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.secondary)
             Text(profile.shortBio, style = MaterialTheme.typography.bodyLarge)
+
+            Cyber3DButton(
+                onClick = onToggleFollow,
+                accentColor = if (following) MaterialTheme.colorScheme.tertiary else NeonCyan,
+                secondaryAccent = NeonMagenta,
+                faceColor = if (following) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                glowIntensity = glowIntensity * 0.75f,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("detail_follow_button")
+            ) {
+                Icon(
+                    imageVector = if (following) Icons.Rounded.Check else Icons.Rounded.PersonAdd,
+                    contentDescription = null,
+                    tint = if (following) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (following) "FOLLOWING ${profile.name.uppercase()}" else "FOLLOW ${profile.name.uppercase()}",
+                    color = if (following) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold
+                )
+            }
 
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -945,7 +989,7 @@ private fun ProfileDetailBottomSheet(
                         Text(
                             text = if (shared) "★ $interest" else interest,
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (shared) NeonCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (shared) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                         )
                     }
@@ -954,11 +998,12 @@ private fun ProfileDetailBottomSheet(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedButton(
                     onClick = onPass,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).height(48.dp)
                 ) {
                     Icon(Icons.Rounded.Close, contentDescription = null, tint = LaserCrimson)
                     Spacer(Modifier.width(4.dp))
@@ -966,20 +1011,22 @@ private fun ProfileDetailBottomSheet(
                 }
                 OutlinedButton(
                     onClick = onIcebreakers,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).height(48.dp)
                 ) {
-                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = NeonCyan)
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(4.dp))
-                    Text("AI Opener", color = NeonCyan)
+                    Text("AI Opener", color = MaterialTheme.colorScheme.primary)
                 }
-                Button(
+                Cyber3DButton(
                     onClick = onLike,
-                    colors = ButtonDefaults.buttonColors(containerColor = NeonMagenta, contentColor = CyberVoid),
+                    accentColor = NeonMagenta,
+                    secondaryAccent = NeonCyan,
+                    faceColor = NeonMagenta,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Rounded.Favorite, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.Favorite, contentDescription = null, tint = CyberVoid, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Like")
+                    Text("Like", color = CyberVoid, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -1090,7 +1137,7 @@ private fun FilterPreferencesSheet(
                 }
             }
 
-            Button(
+            Cyber3DButton(
                 onClick = {
                     onApply(
                         initial.copy(
@@ -1104,14 +1151,14 @@ private fun FilterPreferencesSheet(
                         )
                     )
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = NeonCyan, contentColor = CyberVoid),
-                shape = RoundedCornerShape(14.dp),
+                accentColor = NeonCyan,
+                secondaryAccent = NeonMagenta,
+                faceColor = NeonCyan,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
                     .testTag("apply_filters_button")
             ) {
-                Text("APPLY FILTERS", fontWeight = FontWeight.Bold)
+                Text("APPLY FILTERS", color = CyberVoid, fontWeight = FontWeight.Bold)
             }
         }
     }

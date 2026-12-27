@@ -1,11 +1,13 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,39 +17,46 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AddPhotoAlternate
-import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.AddAPhoto
+import androidx.compose.material.icons.outlined.DynamicFeed
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.DynamicFeed
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Sensors
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,37 +67,49 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.local.GalleryPhotoEntity
+import com.example.data.local.PulsePostEntity
 import com.example.data.local.UserProfileEntity
-import com.example.data.model.CyberBackgroundPreset
-import com.example.data.model.NearbyCatalog
-import com.example.data.model.RelationshipGoal
+import com.example.data.style.ParsedProfileStyle
 import com.example.data.style.ProfileCssParser
 import com.example.ui.components.Cyber3DButton
 import com.example.ui.components.CyberImageBackdrop
 import com.example.ui.components.GalleryFifteenSlotGrid
 import com.example.ui.components.PhotoCarouselDialog
 import com.example.ui.components.neonGlowBorder
-import com.example.ui.theme.CyberMidnight
 import com.example.ui.theme.CyberVoid
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LaserCrimson
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonMagenta
 import com.example.viewmodel.BioPolishState
 import com.example.viewmodel.SocialDataState
 
-@OptIn(ExperimentalLayoutApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
+private enum class ProfilePageTab(
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    val testTag: String
+) {
+    POSTS("Posts", Icons.Rounded.DynamicFeed, Icons.Outlined.DynamicFeed, "profile_tab_posts"),
+    PHOTOS("Photos", Icons.Rounded.PhotoLibrary, Icons.Outlined.PhotoLibrary, "profile_tab_photos"),
+    ABOUT("About", Icons.Rounded.Person, Icons.Outlined.PersonOutline, "profile_tab_about"),
+    STYLE("Style", Icons.Rounded.Palette, Icons.Outlined.Palette, "profile_tab_style")
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfileCustomizeScreen(
     userProfile: UserProfileEntity,
@@ -96,6 +117,7 @@ fun ProfileCustomizeScreen(
     bioPolishState: BioPolishState,
     glowIntensity: Float,
     darkMode: Boolean,
+    username: String? = null,
     onSaveProfile: (UserProfileEntity) -> Unit,
     onRequestBioPolish: (UserProfileEntity) -> Unit,
     onDismissBioPolish: () -> Unit,
@@ -106,603 +128,609 @@ fun ProfileCustomizeScreen(
     onToggleFollow: (profileId: String, name: String, handle: String) -> Unit,
     onAddCustomInterest: (String) -> Unit,
     onRemoveCustomInterest: (String) -> Unit,
+    onCreatePost: (caption: String, mediaType: String, mediaUris: List<String>) -> Unit = { _, _, _ -> },
+    onToggleLikePost: (PulsePostEntity) -> Unit = {},
+    onToggleSavePost: (PulsePostEntity) -> Unit = {},
+    onSharePost: (PulsePostEntity) -> Unit = {},
+    onAddPostComment: (postId: String, text: String) -> Unit = { _, _ -> },
+    onOpenGoLive: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var activeTab by remember { mutableStateOf(0) } // 0 = Vault & Social, 1 = Edit All, 2 = CSS & BG
+    val context = LocalContext.current
+    var activeTab by remember { mutableStateOf(ProfilePageTab.POSTS) }
+    var showEditSheet by remember { mutableStateOf(false) }
+    var showPostComposer by remember { mutableStateOf(false) }
+    var commentingPost by remember { mutableStateOf<PulsePostEntity?>(null) }
     var pickingSlotIndex by remember { mutableStateOf(0) }
     var carouselStartIndex by remember { mutableStateOf<Int?>(null) }
-    var showFollowSheetMode by remember { mutableStateOf<String?>(null) } // "followers" or "following"
+    var showFollowSheetMode by remember { mutableStateOf<String?>(null) }
+    var showEmptyPhotoSlots by remember { mutableStateOf(true) }
     var customInterestInput by remember { mutableStateOf("") }
 
-    // Live editable draft of all profile fields + background + CSS
-    var displayName by remember(userProfile.displayName) { mutableStateOf(userProfile.displayName) }
-    var birthdayIso by remember(userProfile.birthdayIso) { mutableStateOf(userProfile.birthdayIso.ifBlank { "1998-05-14" }) }
-    var gender by remember(userProfile.genderIdentity) { mutableStateOf(userProfile.genderIdentity.ifBlank { "Woman" }) }
-    var orientation by remember(userProfile.sexualOrientation) { mutableStateOf(userProfile.sexualOrientation.ifBlank { "Everyone" }) }
-    var height by remember(userProfile.height) { mutableStateOf(userProfile.height.ifBlank { "5'6\"" }) }
-    var bodyType by remember(userProfile.bodyType) { mutableStateOf(userProfile.bodyType.ifBlank { "Average" }) }
-    var eyeColor by remember(userProfile.eyeColor) { mutableStateOf(userProfile.eyeColor.ifBlank { "Brown" }) }
-    var race by remember(userProfile.race) { mutableStateOf(userProfile.race.ifBlank { "Prefer not to say" }) }
-    var zipCode by remember(userProfile.zipCode) { mutableStateOf(userProfile.zipCode) }
-    var goal by remember(userProfile.relationshipGoal) { mutableStateOf(userProfile.goalEnum()) }
-    var headline by remember(userProfile.headline) { mutableStateOf(userProfile.headline) }
-    var bio by remember(userProfile.bio) { mutableStateOf(userProfile.bio) }
-    var photoUri1 by remember(userProfile.photoUri1) { mutableStateOf(userProfile.photoUri1) }
-    var photoUri2 by remember(userProfile.photoUri2) { mutableStateOf(userProfile.photoUri2) }
+    // Live style draft (updates hero cover & bio instantly before saving)
     var backgroundPresetId by remember(userProfile.backgroundPresetId) { mutableStateOf(userProfile.backgroundPresetId) }
     var customBackgroundUri by remember(userProfile.customBackgroundUri) { mutableStateOf(userProfile.customBackgroundUri) }
     var customCss by remember(userProfile.customCss) { mutableStateOf(userProfile.customCss) }
-    var selectedInterests by remember(userProfile.interestsCsv) { mutableStateOf(userProfile.interestList().toSet()) }
-
     val parsedStyle = remember(customCss) { ProfileCssParser.parse(customCss) }
 
-    val picker1 = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
-        if (uri != null) photoUri1 = uri.toString()
+    val styledProfile = remember(userProfile, backgroundPresetId, customBackgroundUri, customCss) {
+        userProfile.copy(
+            backgroundPresetId = backgroundPresetId,
+            customBackgroundUri = customBackgroundUri,
+            customCss = customCss
+        )
     }
-    val picker2 = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
-        if (uri != null) photoUri2 = uri.toString()
+
+    val myGalleryPhotos = remember(socialState.galleryPhotos) { socialState.myGalleryPhotos() }
+    val myPosts = remember(socialState.posts) { socialState.posts.filter { it.authorId == "me" } }
+    val myVods = remember(myPosts) { myPosts.filter { it.isVod } }
+    val nextEmptySlot = remember(myGalleryPhotos) {
+        val used = myGalleryPhotos.map { it.slotIndex }.toSet()
+        (0 until 15).firstOrNull { it !in used } ?: 0
     }
-    val bgPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
-        if (uri != null) customBackgroundUri = uri.toString()
+
+    val displayName = userProfile.displayName.ifBlank { username ?: "Nearby Member" }
+    val handle = "@${(username ?: displayName.lowercase().replace(" ", "_")).ifBlank { "you" }}"
+    val allInterests = remember(userProfile.interestsCsv, userProfile.customInterestsCsv) {
+        (userProfile.interestList() + userProfile.customInterestList()).distinct()
+    }
+
+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+        if (uri != null) onSaveProfile(styledProfile.copy(photoUri1 = uri.toString()))
+    }
+    val photo2Picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+        if (uri != null) onSaveProfile(styledProfile.copy(photoUri2 = uri.toString()))
     }
     val vaultPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
         if (uri != null) onSetGalleryPhoto(pickingSlotIndex, uri.toString())
     }
 
-    fun currentDraft(): UserProfileEntity = userProfile.copy(
-        displayName = displayName.trim(),
-        birthdayIso = birthdayIso.trim(),
-        age = (NearbyCatalog.calculateAge(birthdayIso) ?: userProfile.age).coerceIn(18, 99),
-        genderIdentity = gender,
-        sexualOrientation = orientation,
-        height = height,
-        bodyType = bodyType,
-        eyeColor = eyeColor,
-        race = race,
-        zipCode = zipCode.trim(),
-        relationshipGoal = goal.name,
-        headline = headline.trim(),
-        bio = bio.trim(),
-        photoUri1 = photoUri1,
-        photoUri2 = photoUri2,
-        backgroundPresetId = backgroundPresetId,
-        customBackgroundUri = customBackgroundUri,
-        customCss = customCss,
-        interestsCsv = selectedInterests.joinToString(",")
-    )
-
     Box(modifier = modifier.fillMaxSize()) {
         if (darkMode) {
-            CyberImageBackdrop(
-                imageRes = R.drawable.img_cyber_cube,
-                scrimAlpha = 0.88f
-            )
+            CyberImageBackdrop(imageRes = R.drawable.img_cyber_cube, scrimAlpha = 0.88f)
         } else {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
         }
-        Column(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("PROFILE", style = MaterialTheme.typography.headlineMedium, color = NeonCyan)
-                Button(
-                    onClick = { onSaveProfile(currentDraft()) },
-                    colors = ButtonDefaults.buttonColors(containerColor = NeonCyan, contentColor = CyberVoid),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.testTag("save_profile_button")
-                ) {
-                    Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Save", fontWeight = FontWeight.Bold)
-                }
-            }
-
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                SegmentedButton(
-                    selected = activeTab == 0,
-                    onClick = { activeTab = 0 },
-                    shape = SegmentedButtonDefaults.itemShape(0, 3),
-                    modifier = Modifier.testTag("profile_tab_vault")
-                ) { Text("Vault (15)") }
-                SegmentedButton(
-                    selected = activeTab == 1,
-                    onClick = { activeTab = 1 },
-                    shape = SegmentedButtonDefaults.itemShape(1, 3),
-                    icon = { Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                    modifier = Modifier.testTag("profile_tab_edit_all")
-                ) { Text("Edit All") }
-                SegmentedButton(
-                    selected = activeTab == 2,
-                    onClick = { activeTab = 2 },
-                    shape = SegmentedButtonDefaults.itemShape(2, 3),
-                    icon = { Icon(Icons.Outlined.Code, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                    modifier = Modifier.testTag("profile_tab_css")
-                ) { Text("CSS/BG") }
-            }
-        }
 
         LazyColumn(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // LIVE CUSTOMIZED CYBERPUNK PROFILE PREVIEW CARD
-            item(key = "live_preview") {
-                LiveStyledProfilePreview(
-                    draft = currentDraft(),
+            // 1. SOCIAL MEDIA HERO HEADER (Cover Banner + Overlapping Avatar + Bio + Stats + Actions)
+            item(key = "social_hero") {
+                SocialProfileHero(
+                    profile = styledProfile,
+                    displayName = displayName,
+                    handle = handle,
                     style = parsedStyle,
-                    globalGlow = glowIntensity
+                    globalGlow = glowIntensity,
+                    postCount = myPosts.size,
+                    photoCount = myGalleryPhotos.size,
+                    followerCount = socialState.followerCount,
+                    followingCount = socialState.followingCount,
+                    interests = allInterests,
+                    onChangeAvatar = {
+                        avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    onOpenStyle = { activeTab = ProfilePageTab.STYLE },
+                    onShareProfile = {
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, "Check out $displayName ($handle) on Nearby: ${userProfile.headline}")
+                        }
+                        context.startActivity(Intent.createChooser(send, "Share profile"))
+                    },
+                    onTapPosts = { activeTab = ProfilePageTab.POSTS },
+                    onTapPhotos = { activeTab = ProfilePageTab.PHOTOS },
+                    onTapFollowers = { showFollowSheetMode = "followers" },
+                    onTapFollowing = { showFollowSheetMode = "following" },
+                    onEditProfile = { showEditSheet = true },
+                    onNewPost = { showPostComposer = true },
+                    onGoLive = onOpenGoLive
                 )
             }
 
-            // Followers / Following / VODs Stats Row
-            item(key = "social_stats") {
-                val myVods = socialState.posts.count { it.authorId == "me" && it.isVod }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+            // 2. CLEAN 4-TAB SOCIAL MENU: Posts | Photos | About | Style
+            item(key = "profile_tabs") {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp)
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.5f)),
-                        modifier = Modifier.weight(1f).clickable { showFollowSheetMode = "followers" }.testTag("profile_followers_stat")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Column(modifier = Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("${socialState.followerCount}", style = MaterialTheme.typography.titleMedium, color = NeonCyan)
-                            Text("Followers", style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(1.dp, NeonMagenta.copy(alpha = 0.5f)),
-                        modifier = Modifier.weight(1f).clickable { showFollowSheetMode = "following" }.testTag("profile_following_stat")
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("${socialState.followingCount}", style = MaterialTheme.typography.titleMedium, color = NeonMagenta)
-                            Text("Following", style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("$myVods", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.tertiary)
-                            Text("VODs", style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                }
-            }
-
-            if (activeTab == 0) {
-                item(key = "vault_15_slots") {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            GalleryFifteenSlotGrid(
-                                photos = socialState.myGalleryPhotos(),
-                                isOwnProfile = true,
-                                glowIntensity = glowIntensity,
-                                onPickSlot = { slotIdx ->
-                                    pickingSlotIndex = slotIdx
-                                    vaultPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                                },
-                                onOpenPhoto = { idx -> carouselStartIndex = idx }
-                            )
-                        }
-                    }
-                }
-                item(key = "my_vods_section") {
-                    val myVods = socialState.posts.filter { it.authorId == "me" && it.isVod }
-                    if (myVods.isNotEmpty()) {
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            border = BorderStroke(1.dp, NeonMagenta.copy(alpha = 0.45f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Your Saved Live VODs", style = MaterialTheme.typography.titleSmall, color = NeonMagenta)
-                                myVods.forEach { vod ->
-                                    Text("• ${vod.caption}", style = MaterialTheme.typography.bodySmall)
+                        ProfilePageTab.entries.forEach { tab ->
+                            val selected = activeTab == tab
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)) else null,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { activeTab = tab }
+                                    .testTag(tab.testTag)
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = tab.label,
+                                        tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = if (tab == ProfilePageTab.PHOTOS && myGalleryPhotos.isNotEmpty()) {
+                                            "Photos (${myGalleryPhotos.size})"
+                                        } else {
+                                            tab.label
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }
                     }
                 }
-            } else if (activeTab == 1) {
-                // EDIT ALL FIELDS AT ONCE
-                item(key = "photos_section") {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("Your 2 Profile Photos", style = MaterialTheme.typography.titleSmall, color = NeonCyan)
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                PhotoSlotCard(
-                                    label = "Photo 1",
-                                    uri = photoUri1,
-                                    onClick = { picker1.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                                    modifier = Modifier.weight(1f).testTag("edit_photo_1")
-                                )
-                                PhotoSlotCard(
-                                    label = "Photo 2",
-                                    uri = photoUri2,
-                                    onClick = { picker2.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                                    modifier = Modifier.weight(1f).testTag("edit_photo_2")
+            }
+
+            // 3. TAB CONTENT
+            when (activeTab) {
+                ProfilePageTab.POSTS -> {
+                    if (myPosts.isEmpty()) {
+                        item(key = "empty_my_posts") {
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.DynamicFeed,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(34.dp)
+                                    )
+                                    Text(
+                                        text = "Share your first post",
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                    Text(
+                                        text = "Updates, photo drops, videos, and saved Live VODs appear right on your profile page.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Cyber3DButton(
+                                            onClick = { showPostComposer = true },
+                                            accentColor = NeonCyan,
+                                            secondaryAccent = NeonMagenta,
+                                            faceColor = NeonCyan,
+                                            glowIntensity = glowIntensity * 0.8f,
+                                            modifier = Modifier.weight(1f).testTag("profile_empty_post_button")
+                                        ) {
+                                            Icon(Icons.Rounded.Add, contentDescription = null, tint = CyberVoid, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("New Post", color = CyberVoid, fontWeight = FontWeight.Bold)
+                                        }
+                                        OutlinedButton(
+                                            onClick = onOpenGoLive,
+                                            border = BorderStroke(1.dp, LaserCrimson),
+                                            modifier = Modifier.weight(1f).height(48.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Sensors, contentDescription = null, tint = LaserCrimson, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Go Live", color = LaserCrimson)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        items(myPosts, key = { it.id }) { post ->
+                            Box(modifier = Modifier.padding(horizontal = 14.dp)) {
+                                PulsePostCard(
+                                    post = post,
+                                    commentCount = socialState.commentsForPost(post.id).size,
+                                    isFollowing = false,
+                                    glowIntensity = glowIntensity,
+                                    onToggleLike = { onToggleLikePost(post) },
+                                    onOpenComments = { commentingPost = post },
+                                    onShare = {
+                                        onSharePost(post)
+                                        val send = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, "$displayName ($handle) on Nearby: ${post.caption}")
+                                        }
+                                        context.startActivity(Intent.createChooser(send, "Share post"))
+                                    },
+                                    onToggleSave = { onToggleSavePost(post) },
+                                    onToggleFollow = {}
                                 )
                             }
                         }
                     }
                 }
 
-                item(key = "all_details_form") {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("All Profile Details", style = MaterialTheme.typography.titleMedium, color = NeonCyan)
-
-                            OutlinedTextField(
-                                value = displayName,
-                                onValueChange = { displayName = it },
-                                label = { Text("Display Name") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth().testTag("profile_name_input")
-                            )
-                            OutlinedTextField(
-                                value = headline,
-                                onValueChange = { if (it.length <= 80) headline = it },
-                                label = { Text("Headline") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth().testTag("profile_headline_input")
-                            )
-                            OutlinedTextField(
-                                value = bio,
-                                onValueChange = { bio = it },
-                                label = { Text("Bio") },
-                                minLines = 3,
-                                maxLines = 5,
-                                modifier = Modifier.fillMaxWidth().testTag("profile_bio_input")
-                            )
-
-                            OutlinedButton(
-                                onClick = { onRequestBioPolish(currentDraft()) },
-                                enabled = bioPolishState !is BioPolishState.Loading && bioPolishState !is BioPolishState.Streaming,
-                                border = BorderStroke(1.dp, NeonMagenta),
-                                modifier = Modifier.fillMaxWidth().testTag("polish_bio_button")
+                // NEAT "PHOTOS" MENU WITH PORTRAITS + 15-SLOT GALLERY
+                ProfilePageTab.PHOTOS -> {
+                    item(key = "photos_menu_card") {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = NeonMagenta, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Optional: Polish Bio with AI", color = NeonMagenta)
-                            }
+                                // Header + +Add button
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                text = "Photos",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = MaterialTheme.colorScheme.primaryContainer
+                                            ) {
+                                                Text(
+                                                    text = "${myGalleryPhotos.size} / 15",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = "Tap any photo for 3D view, likes & comments",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Cyber3DButton(
+                                        onClick = {
+                                            pickingSlotIndex = nextEmptySlot
+                                            vaultPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                        },
+                                        accentColor = NeonMagenta,
+                                        secondaryAccent = NeonCyan,
+                                        faceColor = NeonMagenta,
+                                        lipDepth = 2.dp,
+                                        glowIntensity = glowIntensity * 0.65f,
+                                        modifier = Modifier
+                                            .width(96.dp)
+                                            .testTag("photos_add_next_button")
+                                    ) {
+                                        Icon(Icons.Rounded.Add, contentDescription = null, tint = CyberVoid, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(2.dp))
+                                        Text("Add", color = CyberVoid, fontWeight = FontWeight.Bold)
+                                    }
+                                }
 
-                            when (bioPolishState) {
-                                is BioPolishState.Loading -> Row(
+                                // Compact Featured Portraits Row (Main Avatar + Portrait 2)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    CompactPortraitSlot(
+                                        label = "Main Avatar",
+                                        uri = userProfile.photoUri1,
+                                        onClick = {
+                                            avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                        },
+                                        modifier = Modifier.weight(1f).testTag("photos_main_avatar_slot")
+                                    )
+                                    CompactPortraitSlot(
+                                        label = "Featured #2",
+                                        uri = userProfile.photoUri2,
+                                        onClick = {
+                                            photo2Picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                        },
+                                        modifier = Modifier.weight(1f).testTag("photos_featured_2_slot")
+                                    )
+                                }
+
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                                // Filter Chips: All 15 Slots vs Uploaded Only
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    FilterChip(
+                                        selected = showEmptyPhotoSlots,
+                                        onClick = { showEmptyPhotoSlots = true },
+                                        label = { Text("All Slots (15)") },
+                                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primaryContainer),
+                                        modifier = Modifier.testTag("photos_filter_all")
+                                    )
+                                    FilterChip(
+                                        selected = !showEmptyPhotoSlots,
+                                        onClick = { showEmptyPhotoSlots = false },
+                                        label = { Text("Uploaded (${myGalleryPhotos.size})") },
+                                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primaryContainer),
+                                        modifier = Modifier.testTag("photos_filter_uploaded")
+                                    )
+                                }
+
+                                // Neat 3-column Photo Grid
+                                GalleryFifteenSlotGrid(
+                                    photos = myGalleryPhotos,
+                                    photoComments = socialState.photoComments,
+                                    isOwnProfile = true,
+                                    glowIntensity = glowIntensity,
+                                    showEmptySlots = showEmptyPhotoSlots,
+                                    onPickSlot = { slotIdx ->
+                                        pickingSlotIndex = slotIdx
+                                        vaultPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                    },
+                                    onOpenPhoto = { idx -> carouselStartIndex = idx }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // CLEAN SOCIAL "ABOUT" TAB
+                ProfilePageTab.ABOUT -> {
+                    item(key = "about_details") {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("About", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                                    OutlinedButton(onClick = { showEditSheet = true }) {
+                                        Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Edit")
+                                    }
+                                }
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    listOf(
+                                        "Gender" to userProfile.genderIdentity.ifBlank { "—" },
+                                        "Looking for" to userProfile.sexualOrientation.ifBlank { "—" },
+                                        "Goal" to userProfile.goalEnum().label,
+                                        "Birthday" to userProfile.birthdayIso.ifBlank { "—" },
+                                        "ZIP" to userProfile.zipCode.ifBlank { "—" },
+                                        "Height" to userProfile.height.ifBlank { "—" },
+                                        "Body" to userProfile.bodyType.ifBlank { "—" },
+                                        "Eyes" to userProfile.eyeColor.ifBlank { "—" },
+                                        "Race" to userProfile.race.ifBlank { "—" }
+                                    ).forEach { (k, v) ->
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                        ) {
+                                            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
+                                                Text(k.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text(v, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item(key = "about_interests") {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text("Interests", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.secondary)
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    userProfile.interestList().forEach { interest ->
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = MaterialTheme.colorScheme.primaryContainer
+                                        ) {
+                                            Text(
+                                                text = interest,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+                                    userProfile.customInterestList().forEach { custom ->
+                                        FilterChip(
+                                            selected = true,
+                                            onClick = { onRemoveCustomInterest(custom) },
+                                            label = { Text("$custom ×") },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer
+                                            )
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = NeonCyan)
-                                    Text("Drafting bio…", style = MaterialTheme.typography.bodySmall)
-                                }
-                                is BioPolishState.Streaming -> Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.secondaryContainer
-                                ) {
-                                    Text("${bioPolishState.text} ▍", modifier = Modifier.padding(10.dp), style = MaterialTheme.typography.bodySmall)
-                                }
-                                is BioPolishState.Ready -> Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = MaterialTheme.colorScheme.secondaryContainer,
-                                    border = BorderStroke(1.dp, NeonMagenta.copy(alpha = 0.5f))
-                                ) {
-                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text(bioPolishState.text, style = MaterialTheme.typography.bodyMedium)
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Button(onClick = { bio = bioPolishState.text; onDismissBioPolish() }) {
-                                                Text("Apply Bio")
-                                            }
-                                            TextButton(onClick = onDismissBioPolish) { Text("Dismiss") }
-                                        }
-                                    }
-                                }
-                                is BioPolishState.Error -> Text(bioPolishState.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                                BioPolishState.Idle -> Unit
-                            }
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                OutlinedTextField(
-                                    value = birthdayIso,
-                                    onValueChange = { birthdayIso = it },
-                                    label = { Text("Birthday") },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1.3f)
-                                )
-                                OutlinedTextField(
-                                    value = zipCode,
-                                    onValueChange = { if (it.length <= 10) zipCode = it.filter(Char::isDigit) },
-                                    label = { Text("ZIP") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-
-                            CyberDropdownField("Gender", gender, NearbyCatalog.userGenderOptions, { gender = it }, "edit_gender")
-                            CyberDropdownField("Looking for", orientation, NearbyCatalog.orientationOptions, { orientation = it }, "edit_orientation")
-                            CyberDropdownField("Height", height, NearbyCatalog.heightOptions, { height = it }, "edit_height")
-                            CyberDropdownField("Body Type", bodyType, NearbyCatalog.bodyTypeOptions, { bodyType = it }, "edit_bodytype")
-                            CyberDropdownField("Eye Color", eyeColor, NearbyCatalog.eyeColorOptions, { eyeColor = it }, "edit_eyecolor")
-                            CyberDropdownField("Race / Ethnicity", race, NearbyCatalog.raceOptions, { race = it }, "edit_race")
-
-                            Text("Relationship Goal", style = MaterialTheme.typography.labelLarge)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                RelationshipGoal.entries.filter { it != RelationshipGoal.ANY }.forEach { opt ->
-                                    FilterChip(
-                                        selected = goal == opt,
-                                        onClick = { goal = opt },
-                                        label = { Text(opt.label) }
+                                    OutlinedTextField(
+                                        value = customInterestInput,
+                                        onValueChange = { customInterestInput = it },
+                                        label = { Text("Add custom interest") },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f).testTag("custom_interest_input")
                                     )
-                                }
-                            }
-
-                            Text("Interests (predefined + custom)", style = MaterialTheme.typography.labelLarge)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                NearbyCatalog.allInterests.forEach { interest ->
-                                    val active = interest in selectedInterests
-                                    FilterChip(
-                                        selected = active,
+                                    Cyber3DButton(
                                         onClick = {
-                                            selectedInterests = if (active) selectedInterests - interest
-                                            else selectedInterests + interest
-                                        },
-                                        label = { Text(interest) },
-                                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primaryContainer)
-                                    )
-                                }
-                                userProfile.customInterestList().forEach { custom ->
-                                    FilterChip(
-                                        selected = true,
-                                        onClick = { onRemoveCustomInterest(custom) },
-                                        label = { Text("$custom ×") },
-                                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer)
-                                    )
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedTextField(
-                                    value = customInterestInput,
-                                    onValueChange = { customInterestInput = it },
-                                    label = { Text("Add any custom interest") },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f).testTag("custom_interest_input")
-                                )
-                                Cyber3DButton(
-                                    onClick = {
-                                        if (customInterestInput.isNotBlank()) {
-                                            onAddCustomInterest(customInterestInput)
-                                            customInterestInput = ""
-                                        }
-                                    },
-                                    accentColor = NeonMagenta,
-                                    secondaryAccent = NeonCyan,
-                                    faceColor = NeonMagenta,
-                                    lipDepth = 2.dp,
-                                    glowIntensity = glowIntensity * 0.5f,
-                                    modifier = Modifier.width(86.dp).testTag("custom_interest_add_button")
-                                ) {
-                                    Text("+ Add", color = CyberVoid, fontWeight = FontWeight.Bold)
-                                }
-                            }
-
-                            Button(
-                                onClick = { onSaveProfile(currentDraft()) },
-                                colors = ButtonDefaults.buttonColors(containerColor = NeonCyan, contentColor = CyberVoid),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth().height(50.dp)
-                            ) {
-                                Text("SAVE ALL CHANGES", fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-            } else {
-                // LIVE CSS & BACKGROUND IMAGE CUSTOMIZER
-                item(key = "background_picker") {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("Profile Background Image", style = MaterialTheme.typography.titleMedium, color = NeonCyan)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                CyberBackgroundPreset.entries.forEach { preset ->
-                                    val selected = customBackgroundUri == null && backgroundPresetId == preset.id
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(76.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .neonGlowBorder(
-                                                primaryColor = if (selected) NeonCyan else MaterialTheme.colorScheme.outline,
-                                                secondaryColor = if (selected) NeonMagenta else MaterialTheme.colorScheme.outline,
-                                                cornerRadius = 12.dp,
-                                                borderWidth = if (selected) 2.dp else 1.dp,
-                                                glowIntensity = if (selected) glowIntensity else 0f
-                                            )
-                                            .clickable {
-                                                backgroundPresetId = preset.id
-                                                customBackgroundUri = null
+                                            if (customInterestInput.isNotBlank()) {
+                                                onAddCustomInterest(customInterestInput)
+                                                customInterestInput = ""
                                             }
-                                            .testTag("bg_preset_${preset.id}")
+                                        },
+                                        accentColor = NeonMagenta,
+                                        secondaryAccent = NeonCyan,
+                                        faceColor = NeonMagenta,
+                                        lipDepth = 2.dp,
+                                        glowIntensity = glowIntensity * 0.5f,
+                                        modifier = Modifier.width(86.dp).testTag("custom_interest_add_button")
                                     ) {
-                                        val previewPainter = if (LocalInspectionMode.current) {
-                                            painterResource(preset.drawableRes)
-                                        } else null
-                                        AsyncImage(
-                                            model = preset.drawableRes,
-                                            contentDescription = preset.label,
-                                            placeholder = previewPainter,
-                                            error = previewPainter,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .background(CyberVoid.copy(alpha = 0.35f)),
-                                            contentAlignment = Alignment.BottomCenter
-                                        ) {
-                                            Text(
-                                                text = preset.label,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = Color.White,
-                                                modifier = Modifier.padding(bottom = 4.dp)
-                                            )
-                                        }
+                                        Text("+ Add", color = CyberVoid, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
-                            OutlinedButton(
-                                onClick = {
-                                    bgPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                                },
-                                border = BorderStroke(1.dp, NeonMagenta),
-                                modifier = Modifier.fillMaxWidth().testTag("pick_custom_background_button")
-                            ) {
-                                Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, tint = NeonMagenta, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = if (customBackgroundUri != null) "Change Custom Background" else "Upload Custom Background Image",
-                                    color = NeonMagenta
-                                )
-                            }
                         }
                     }
-                }
 
-                item(key = "css_editor_card") {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("Live CSS Editor", style = MaterialTheme.typography.titleMedium, color = NeonCyan)
-                                TextButton(
-                                    onClick = { customCss = ProfileCssParser.DEFAULT_CSS },
-                                    modifier = Modifier.testTag("reset_css_button")
-                                ) {
-                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Reset")
-                                }
-                            }
-
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ProfileCssParser.presets.forEach { preset ->
-                                    FilterChip(
-                                        selected = customCss.trim() == preset.css.trim(),
-                                        onClick = { customCss = preset.css },
-                                        label = { Text(preset.name) },
-                                        leadingIcon = {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(10.dp)
-                                                    .clip(CircleShape)
-                                                    .background(preset.previewColor)
-                                            )
-                                        },
-                                        modifier = Modifier.testTag("css_preset_${preset.name}")
-                                    )
-                                }
-                            }
-
-                            OutlinedTextField(
-                                value = customCss,
-                                onValueChange = { customCss = it },
-                                textStyle = TextStyle(
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 12.sp,
-                                    lineHeight = 18.sp,
-                                    color = NeonCyan
-                                ),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = CyberVoid,
-                                    unfocusedContainerColor = CyberVoid,
-                                    focusedBorderColor = NeonCyan,
-                                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                                ),
-                                minLines = 10,
-                                maxLines = 16,
+                    if (myVods.isNotEmpty()) {
+                        item(key = "about_vods") {
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                border = BorderStroke(1.dp, NeonMagenta.copy(alpha = 0.45f)),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .testTag("profile_css_editor")
-                            )
-
-                            Text(
-                                text = "Supported properties: background-color, background-opacity, color, accent-color, border-color, border-width, border-radius, font-size, text-align, glow",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-
-                            Button(
-                                onClick = { onSaveProfile(currentDraft()) },
-                                colors = ButtonDefaults.buttonColors(containerColor = NeonMagenta, contentColor = CyberVoid),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth().height(50.dp).testTag("save_css_button")
+                                    .padding(horizontal = 14.dp)
                             ) {
-                                Text("APPLY & SAVE STYLE", fontWeight = FontWeight.Bold)
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text("Saved Live VODs (${myVods.size})", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.secondary)
+                                    myVods.forEach { vod ->
+                                        Text("• ${vod.caption}", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
                             }
+                        }
+                    }
+                }
+
+                // LIVE CSS & COVER BACKGROUND CUSTOMIZER
+                ProfilePageTab.STYLE -> {
+                    item(key = "style_editor") {
+                        Box(modifier = Modifier.padding(horizontal = 14.dp)) {
+                            ProfileStyleEditorSection(
+                                backgroundPresetId = backgroundPresetId,
+                                customBackgroundUri = customBackgroundUri,
+                                customCss = customCss,
+                                glowIntensity = glowIntensity,
+                                onSelectPreset = {
+                                    backgroundPresetId = it
+                                    customBackgroundUri = null
+                                },
+                                onSetCustomBackground = { customBackgroundUri = it },
+                                onCssChange = { customCss = it },
+                                onSaveStyle = { onSaveProfile(styledProfile) }
+                            )
                         }
                     }
                 }
             }
+        }
+    }
 
-            item(key = "profile_bottom_pad") { Spacer(Modifier.height(12.dp)) }
-        }
-        }
+    if (showEditSheet) {
+        EditProfileSheet(
+            userProfile = styledProfile,
+            bioPolishState = bioPolishState,
+            glowIntensity = glowIntensity,
+            onDismiss = { showEditSheet = false },
+            onSave = onSaveProfile,
+            onRequestBioPolish = onRequestBioPolish,
+            onDismissBioPolish = onDismissBioPolish,
+            onAddCustomInterest = onAddCustomInterest,
+            onRemoveCustomInterest = onRemoveCustomInterest
+        )
+    }
+
+    if (showPostComposer) {
+        CreatePostSheet(
+            glowIntensity = glowIntensity,
+            onDismiss = { showPostComposer = false },
+            onPublish = { caption, mediaType, uris ->
+                onCreatePost(caption, mediaType, uris)
+                showPostComposer = false
+                activeTab = ProfilePageTab.POSTS
+            }
+        )
+    }
+
+    commentingPost?.let { post ->
+        PostCommentsSheet(
+            post = post,
+            comments = socialState.commentsForPost(post.id),
+            glowIntensity = glowIntensity,
+            onDismiss = { commentingPost = null },
+            onSendComment = { text -> onAddPostComment(post.id, text) }
+        )
     }
 
     carouselStartIndex?.let { startIdx ->
         PhotoCarouselDialog(
-            photos = socialState.myGalleryPhotos(),
+            photos = myGalleryPhotos,
             initialIndex = startIdx,
             allPhotoComments = socialState.photoComments,
             isOwnProfile = true,
@@ -720,38 +748,340 @@ fun ProfileCustomizeScreen(
         } else {
             socialState.follows.filter { it.isFollowing }
         }
-        androidx.compose.material3.ModalBottomSheet(
-            onDismissRequest = { showFollowSheetMode = null },
-            containerColor = MaterialTheme.colorScheme.surface
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = if (mode == "followers") "FOLLOWERS (${items.size})" else "FOLLOWING (${items.size})",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                if (items.isEmpty()) {
-                    Text("No accounts here yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    items.forEach { entry ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+        FollowListSheet(
+            mode = mode,
+            items = items,
+            onDismiss = { showFollowSheetMode = null },
+            onToggleFollow = onToggleFollow
+        )
+    }
+}
+
+@Composable
+private fun SocialProfileHero(
+    profile: UserProfileEntity,
+    displayName: String,
+    handle: String,
+    style: ParsedProfileStyle,
+    globalGlow: Float,
+    postCount: Int,
+    photoCount: Int,
+    followerCount: Int,
+    followingCount: Int,
+    interests: List<String>,
+    onChangeAvatar: () -> Unit,
+    onOpenStyle: () -> Unit,
+    onShareProfile: () -> Unit,
+    onTapPosts: () -> Unit,
+    onTapPhotos: () -> Unit,
+    onTapFollowers: () -> Unit,
+    onTapFollowing: () -> Unit,
+    onEditProfile: () -> Unit,
+    onNewPost: () -> Unit,
+    onGoLive: () -> Unit
+) {
+    val bgPreset = profile.backgroundPreset()
+    val effectiveGlow = (style.glowDp / 16f) * globalGlow
+
+    Surface(
+        shape = RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, style.borderColor.copy(alpha = 0.45f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Cover Banner + Overlapping Avatar Row (clean Box overlay, zero dead whitespace)
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(148.dp)
+                ) {
+                    val model: Any = profile.customBackgroundUri ?: bgPreset.drawableRes
+                    val previewPainter = if (LocalInspectionMode.current && profile.customBackgroundUri == null) {
+                        painterResource(bgPreset.drawableRes)
+                    } else null
+                    AsyncImage(
+                        model = model,
+                        contentDescription = "Profile cover background",
+                        placeholder = previewPainter,
+                        error = previewPainter,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        style.backgroundColor.copy(alpha = (style.backgroundOpacity * 0.35f).coerceIn(0.15f, 0.7f)),
+                                        style.backgroundColor.copy(alpha = (style.backgroundOpacity * 0.85f).coerceIn(0.45f, 0.95f))
+                                    )
+                                )
+                            )
+                    )
+
+                    // Top-right Share & Style quick buttons (48dp touch targets)
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        IconButton(
+                            onClick = onOpenStyle,
+                            modifier = Modifier.testTag("profile_cover_style_button")
                         ) {
-                            Column {
-                                Text(entry.targetName, style = MaterialTheme.typography.titleSmall)
-                                Text(entry.targetHandle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            OutlinedButton(
-                                onClick = { onToggleFollow(entry.targetProfileId, entry.targetName, entry.targetHandle) }
-                            ) {
-                                Text(if (entry.isFollowing) "Unfollow" else "Follow Back")
+                            Surface(shape = CircleShape, color = CyberVoid.copy(alpha = 0.65f), modifier = Modifier.size(36.dp)) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Outlined.Palette, contentDescription = "Customize style", tint = NeonCyan, modifier = Modifier.size(18.dp))
+                                }
                             }
                         }
+                        IconButton(
+                            onClick = onShareProfile,
+                            modifier = Modifier.testTag("profile_share_button")
+                        ) {
+                            Surface(shape = CircleShape, color = CyberVoid.copy(alpha = 0.65f), modifier = Modifier.size(36.dp)) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Outlined.Share, contentDescription = "Share profile", tint = Color.White, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Overlapping Avatar + Badges Row positioned neatly over cover edge
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 104.dp, start = 16.dp, end = 16.dp),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(92.dp)
+                            .clickable(onClick = onChangeAvatar)
+                            .testTag("profile_avatar_edit")
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(92.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surface)
+                                .padding(4.dp)
+                                .neonGlowBorder(
+                                    primaryColor = style.accentColor,
+                                    secondaryColor = style.borderColor,
+                                    cornerRadius = 46.dp,
+                                    borderWidth = 2.5.dp,
+                                    glowIntensity = effectiveGlow
+                                )
+                                .clip(CircleShape)
+                                .background(CyberVoid)
+                        ) {
+                            if (!profile.photoUri1.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = profile.photoUri1,
+                                    contentDescription = "Profile photo",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = displayName.take(1).uppercase(),
+                                        style = MaterialTheme.typography.headlineLarge,
+                                        color = style.accentColor
+                                    )
+                                }
+                            }
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = style.accentColor,
+                            border = BorderStroke(2.dp, MaterialTheme.colorScheme.surface),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(28.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.CameraAlt, contentDescription = "Change profile photo", tint = CyberVoid, modifier = Modifier.size(14.dp))
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = NeonMagenta.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, NeonMagenta.copy(alpha = 0.65f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(Icons.Rounded.Verified, contentDescription = null, tint = NeonMagenta, modifier = Modifier.size(13.dp))
+                                Text("18+", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        if (profile.zipCode.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(Icons.Rounded.LocationOn, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
+                                    Text(profile.zipCode, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Identity + Bio + Interests
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "$displayName, ${profile.age}",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = style.textAlign,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    text = "$handle • ${profile.genderIdentity.ifBlank { "Member" }}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = style.textAlign,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (profile.headline.isNotBlank()) {
+                    Text(
+                        text = profile.headline,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                        textAlign = style.textAlign,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Text(
+                    text = profile.bio.ifBlank { "Tap Edit Profile to introduce yourself or drop your first post below." },
+                    fontSize = style.fontSizeSp.sp,
+                    lineHeight = (style.fontSizeSp + 5f).sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
+                    textAlign = style.textAlign,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (interests.isNotEmpty()) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(top = 4.dp)
+                    ) {
+                        items(interests.take(8)) { interest ->
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Text(
+                                    text = interest,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(4.dp))
+
+                // 4-Column Social Stats Row
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        StatCell("$postCount", "Posts", MaterialTheme.colorScheme.onSurface, onTapPosts, "profile_posts_stat", Modifier.weight(1f))
+                        StatCell("$photoCount", "Photos", MaterialTheme.colorScheme.primary, onTapPhotos, "profile_photos_stat", Modifier.weight(1f))
+                        StatCell("$followerCount", "Followers", MaterialTheme.colorScheme.secondary, onTapFollowers, "profile_followers_stat", Modifier.weight(1f))
+                        StatCell("$followingCount", "Following", MaterialTheme.colorScheme.tertiary, onTapFollowing, "profile_following_stat", Modifier.weight(1f))
+                    }
+                }
+
+                Spacer(Modifier.height(4.dp))
+
+                // 3D Action Bar: Edit Profile | New Post | LIVE
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Cyber3DButton(
+                        onClick = onEditProfile,
+                        accentColor = NeonCyan,
+                        secondaryAccent = NeonMagenta,
+                        faceColor = NeonCyan,
+                        lipDepth = 3.dp,
+                        glowIntensity = globalGlow * 0.7f,
+                        modifier = Modifier.weight(1f).testTag("profile_edit_button")
+                    ) {
+                        Icon(Icons.Outlined.Edit, contentDescription = null, tint = CyberVoid, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Edit Profile", color = CyberVoid, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                    Cyber3DButton(
+                        onClick = onNewPost,
+                        accentColor = NeonMagenta,
+                        secondaryAccent = NeonCyan,
+                        faceColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        lipDepth = 3.dp,
+                        glowIntensity = globalGlow * 0.55f,
+                        modifier = Modifier.weight(1f).testTag("profile_new_post_button")
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Post", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                    Cyber3DButton(
+                        onClick = onGoLive,
+                        accentColor = LaserCrimson,
+                        secondaryAccent = NeonMagenta,
+                        faceColor = LaserCrimson,
+                        lipColor = Color(0xFF8C0D2E),
+                        lipDepth = 3.dp,
+                        glowIntensity = globalGlow * 0.75f,
+                        modifier = Modifier.width(88.dp).testTag("profile_go_live_button")
+                    ) {
+                        Icon(Icons.Rounded.Sensors, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("LIVE", color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
             }
@@ -760,130 +1090,84 @@ fun ProfileCustomizeScreen(
 }
 
 @Composable
-private fun LiveStyledProfilePreview(
-    draft: UserProfileEntity,
-    style: com.example.data.style.ParsedProfileStyle,
-    globalGlow: Float
+private fun StatCell(
+    count: String,
+    label: String,
+    valueColor: Color,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier
 ) {
-    val bgPreset = draft.backgroundPreset()
-    val effectiveGlow = (style.glowDp / 16f) * globalGlow
-    val radius = style.borderRadiusDp.dp
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(radius))
-            .neonGlowBorder(
-                primaryColor = style.borderColor,
-                secondaryColor = style.accentColor,
-                cornerRadius = radius,
-                borderWidth = style.borderWidthDp.dp,
-                glowIntensity = effectiveGlow
-            )
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp)
+            .testTag(testTag),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Background Layer (custom gallery URI or one of the 3 attached neon images)
-        val model: Any = draft.customBackgroundUri ?: bgPreset.drawableRes
-        val previewPainter = if (LocalInspectionMode.current && draft.customBackgroundUri == null) {
-            painterResource(bgPreset.drawableRes)
-        } else null
-        AsyncImage(
-            model = model,
-            contentDescription = "Profile background preview",
-            placeholder = previewPainter,
-            error = previewPainter,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.matchParentSize()
-        )
+        Text(text = count, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = valueColor)
+        Text(text = label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
 
-        // CSS-controlled glass overlay panel
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(style.backgroundColor.copy(alpha = style.backgroundOpacity))
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+@Composable
+private fun CompactPortraitSlot(
+    label: String,
+    uri: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (!uri.isNullOrBlank()) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+            else MaterialTheme.colorScheme.outlineVariant
+        ),
+        modifier = modifier
+            .height(92.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize().padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            Box(
+                modifier = Modifier
+                    .size(72.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer),
+                contentAlignment = Alignment.Center
             ) {
-                Surface(
-                    shape = CircleShape,
-                    border = BorderStroke(2.dp, style.accentColor),
-                    color = CyberVoid,
-                    modifier = Modifier.size(62.dp)
-                ) {
-                    if (!draft.photoUri1.isNullOrBlank()) {
-                        AsyncImage(
-                            model = draft.photoUri1,
-                            contentDescription = "Primary profile photo",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = draft.displayName.take(1).uppercase().ifBlank { "?" },
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = style.accentColor
-                            )
-                        }
-                    }
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "${draft.displayName.ifBlank { "Your Name" }}, ${draft.age}",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = style.textColor,
-                        textAlign = style.textAlign,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text(
-                        text = "${draft.genderIdentity} • Seeking ${draft.sexualOrientation} • ZIP ${draft.zipCode.ifBlank { "—" }}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = style.accentColor,
-                        textAlign = style.textAlign,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                if (!draft.photoUri2.isNullOrBlank()) {
+                if (!uri.isNullOrBlank()) {
                     AsyncImage(
-                        model = draft.photoUri2,
-                        contentDescription = "Second profile photo",
+                        model = uri,
+                        contentDescription = label,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Outlined.AddAPhoto,
+                        contentDescription = "Add $label",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
-
-            if (draft.headline.isNotBlank()) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    text = draft.headline,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = style.accentColor,
-                    textAlign = style.textAlign,
-                    modifier = Modifier.fillMaxWidth()
+                    text = if (!uri.isNullOrBlank()) "Tap to change" else "Tap to upload",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
                 )
             }
-
-            Text(
-                text = draft.bio.ifBlank { "Add a bio or customize this card with live CSS below." },
-                fontSize = style.fontSizeSp.sp,
-                lineHeight = (style.fontSizeSp + 6f).sp,
-                color = style.textColor.copy(alpha = 0.92f),
-                textAlign = style.textAlign,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Text(
-                text = "${draft.height} • ${draft.bodyType} • ${draft.eyeColor} eyes • ${draft.race}",
-                style = MaterialTheme.typography.labelSmall,
-                color = style.textColor.copy(alpha = 0.72f),
-                textAlign = style.textAlign,
-                modifier = Modifier.fillMaxWidth()
-            )
         }
     }
 }

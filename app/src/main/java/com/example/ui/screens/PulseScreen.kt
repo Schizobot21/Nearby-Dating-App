@@ -450,7 +450,7 @@ private fun LiveNowStrip(
 }
 
 @Composable
-private fun PulsePostCard(
+internal fun PulsePostCard(
     post: PulsePostEntity,
     commentCount: Int,
     isFollowing: Boolean,
@@ -613,7 +613,7 @@ private fun PulsePostCard(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun CreatePostSheet(
+internal fun CreatePostSheet(
     glowIntensity: Float,
     onDismiss: () -> Unit,
     onPublish: (caption: String, mediaType: String, uris: List<String>) -> Unit
@@ -713,7 +713,7 @@ private fun CreatePostSheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PostCommentsSheet(
+internal fun PostCommentsSheet(
     post: PulsePostEntity,
     comments: List<PostCommentEntity>,
     glowIntensity: Float,

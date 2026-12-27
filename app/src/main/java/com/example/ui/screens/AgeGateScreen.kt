@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.model.NearbyCatalog
+import com.example.ui.components.Cyber3DButton
 import com.example.ui.components.CyberImageBackdrop
 import com.example.ui.components.neonGlowBorder
 import com.example.ui.theme.CyberCardGlass
@@ -264,42 +265,46 @@ fun AgeGateScreen(
                         }
                     }
 
-                    Button(
+                    Cyber3DButton(
                         onClick = {
                             val mm = monthText.toIntOrNull()
                             val dd = dayText.toIntOrNull()
                             val yyyy = yearText.toIntOrNull()
                             if (mm == null || dd == null || yyyy == null || mm !in 1..12 || dd !in 1..31 || yyyy < 1900 || yyyy > 2026) {
                                 errorText = "Please enter a valid date of birth (MM / DD / YYYY)."
-                                return@Button
+                                return@Cyber3DButton
                             }
                             val iso = "%04d-%02d-%02d".format(yyyy, mm, dd)
                             val age = NearbyCatalog.calculateAge(iso)
                             if (age == null || age < 18) {
                                 errorText = "Access restricted. Nearby is strictly for adults 18 and older."
-                                return@Button
+                                return@Cyber3DButton
                             }
                             if (!confirmedAdult) {
                                 errorText = "Please check the 18+ confirmation box to continue."
-                                return@Button
+                                return@Cyber3DButton
                             }
                             errorText = null
                             onVerified(iso, age)
                         },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = NeonCyan,
-                            contentColor = CyberVoid
-                        ),
+                        accentColor = NeonCyan,
+                        secondaryAccent = NeonMagenta,
+                        faceColor = NeonCyan,
+                        glowIntensity = glowIntensity,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
                             .testTag("age_gate_verify_button")
                     ) {
-                        Icon(Icons.Rounded.VerifiedUser, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(
+                            Icons.Rounded.VerifiedUser,
+                            contentDescription = null,
+                            tint = CyberVoid,
+                            modifier = Modifier.size(18.dp)
+                        )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = "VERIFY & ENTER",
+                            color = CyberVoid,
                             fontWeight = FontWeight.Bold
                         )
                     }

@@ -65,6 +65,7 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.local.UserProfileEntity
 import com.example.data.model.NearbyCatalog
+import com.example.ui.components.Cyber3DButton
 import com.example.ui.components.CyberImageBackdrop
 import com.example.ui.components.neonGlowBorder
 import com.example.ui.theme.CyberCardGlass
@@ -413,14 +414,14 @@ fun ProfileWizardScreen(
                     }
                 }
 
-                Button(
+                Cyber3DButton(
                     onClick = {
                         stepError = null
                         if (step == 1) {
                             val age = NearbyCatalog.calculateAge(birthdayIso)
                             if (age == null || age < 18) {
                                 stepError = "Enter a valid birthday (YYYY-MM-DD) for age 18+."
-                                return@Button
+                                return@Cyber3DButton
                             }
                         }
                         if (step < totalSteps - 1) {
@@ -429,24 +430,24 @@ fun ProfileWizardScreen(
                             onFinish(buildProfile(), false)
                         }
                     },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (step == totalSteps - 1) NeonMagenta else NeonCyan,
-                        contentColor = CyberVoid
-                    ),
+                    accentColor = if (step == totalSteps - 1) NeonMagenta else NeonCyan,
+                    secondaryAccent = if (step == totalSteps - 1) NeonCyan else NeonMagenta,
+                    faceColor = if (step == totalSteps - 1) NeonMagenta else NeonCyan,
+                    glowIntensity = glowIntensity,
                     modifier = Modifier
                         .weight(1f)
-                        .height(50.dp)
                         .testTag("wizard_next_button")
                 ) {
                     Text(
                         text = if (step == totalSteps - 1) "FINISH" else "NEXT",
+                        color = CyberVoid,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(Modifier.width(6.dp))
                     Icon(
                         imageVector = if (step == totalSteps - 1) Icons.Rounded.Check else Icons.AutoMirrored.Rounded.ArrowForward,
                         contentDescription = null,
+                        tint = CyberVoid,
                         modifier = Modifier.size(18.dp)
                     )
                 }

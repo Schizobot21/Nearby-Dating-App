@@ -49,6 +49,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
+import com.example.ui.components.Cyber3DButton
 import com.example.ui.components.CyberImageBackdrop
 import com.example.ui.components.neonGlowBorder
 import com.example.ui.theme.CyberCardGlass
@@ -323,36 +324,36 @@ fun AuthScreen(
                         }
                     }
 
-                    Button(
+                    Cyber3DButton(
                         onClick = {
                             localValidationError = null
                             if (!isCreateMode) {
                                 if (loginIdentifier.isBlank() || loginPassword.isBlank()) {
                                     localValidationError = "Enter both your identifier and password."
-                                    return@Button
+                                    return@Cyber3DButton
                                 }
                                 onLogin(loginIdentifier, loginPassword)
                             } else {
                                 if (username.length < 3) {
                                     localValidationError = "Username must be at least 3 characters."
-                                    return@Button
+                                    return@Cyber3DButton
                                 }
                                 val contactValue = if (usePhone) phone.trim() else email.trim()
                                 if (!usePhone && !Regex("""^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$""").matches(contactValue)) {
                                     localValidationError = "Please enter a valid email address."
-                                    return@Button
+                                    return@Cyber3DButton
                                 }
                                 if (usePhone && contactValue.count(Char::isDigit) < 7) {
                                     localValidationError = "Please enter a valid phone number."
-                                    return@Button
+                                    return@Cyber3DButton
                                 }
                                 if (password.length < 6) {
                                     localValidationError = "Password must be at least 6 characters."
-                                    return@Button
+                                    return@Cyber3DButton
                                 }
                                 if (password != confirmPassword) {
                                     localValidationError = "Passwords do not match."
-                                    return@Button
+                                    return@Cyber3DButton
                                 }
                                 onCreateAccount(
                                     username,
@@ -363,14 +364,12 @@ fun AuthScreen(
                             }
                         },
                         enabled = !isLoading,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isCreateMode) NeonMagenta else NeonCyan,
-                            contentColor = CyberVoid
-                        ),
+                        accentColor = if (isCreateMode) NeonMagenta else NeonCyan,
+                        secondaryAccent = if (isCreateMode) NeonCyan else NeonMagenta,
+                        faceColor = if (isCreateMode) NeonMagenta else NeonCyan,
+                        glowIntensity = glowIntensity,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
                             .testTag("auth_submit_button")
                     ) {
                         if (isLoading) {
@@ -382,6 +381,7 @@ fun AuthScreen(
                         } else {
                             Text(
                                 text = if (isCreateMode) "CONTINUE TO PROFILE SETUP" else "LOG IN",
+                                color = CyberVoid,
                                 fontWeight = FontWeight.Bold
                             )
                         }

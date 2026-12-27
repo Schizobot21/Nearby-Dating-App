@@ -64,6 +64,7 @@ import com.example.data.local.MatchMessageEntity
 import com.example.data.model.DemoProfile
 import com.example.data.model.NearbyCatalog
 import com.example.ui.components.BlockReportDialog
+import com.example.ui.components.Cyber3DButton
 import com.example.ui.components.CyberImageBackdrop
 import com.example.ui.components.EarlyContactWarningBanner
 import com.example.ui.components.ProfilePortraitVisual
@@ -82,6 +83,7 @@ fun MatchesScreen(
     selectedProfileId: String?,
     prefillDraft: String?,
     glowIntensity: Float,
+    darkMode: Boolean = true,
     onSelectProfile: (String?) -> Unit,
     onMarkThreadRead: (String) -> Unit,
     onConsumePrefill: () -> Unit,
@@ -121,10 +123,14 @@ fun MatchesScreen(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        CyberImageBackdrop(
-            imageRes = R.drawable.img_cyber_corridor,
-            scrimAlpha = 0.87f
-        )
+        if (darkMode) {
+            CyberImageBackdrop(
+                imageRes = R.drawable.img_cyber_corridor,
+                scrimAlpha = 0.87f
+            )
+        } else {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+        }
         Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -136,7 +142,7 @@ fun MatchesScreen(
                 Text(
                     text = "INBOX",
                     style = MaterialTheme.typography.headlineMedium,
-                    color = NeonCyan
+                    color = MaterialTheme.colorScheme.primary
                 )
                 Text(
                     text = "${matchedProfiles.size} active ${if (matchedProfiles.size == 1) "thread" else "threads"}",
@@ -151,7 +157,7 @@ fun MatchesScreen(
                 Icon(
                     imageVector = Icons.Rounded.AutoAwesome,
                     contentDescription = "Open optional AI Coach",
-                    tint = NeonMagenta
+                    tint = MaterialTheme.colorScheme.secondary
                 )
             }
             IconButton(
@@ -205,15 +211,19 @@ fun MatchesScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Button(
+                        Cyber3DButton(
                             onClick = onOpenDiscover,
-                            colors = ButtonDefaults.buttonColors(containerColor = NeonCyan, contentColor = CyberVoid),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.testTag("matches_go_discover_button")
+                            accentColor = NeonCyan,
+                            secondaryAccent = NeonMagenta,
+                            faceColor = NeonCyan,
+                            glowIntensity = glowIntensity,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("matches_go_discover_button")
                         ) {
-                            Icon(Icons.Rounded.Explore, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Explore, contentDescription = null, tint = CyberVoid, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Go to Discover", fontWeight = FontWeight.Bold)
+                            Text("Go to Discover", color = CyberVoid, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -284,13 +294,13 @@ fun MatchesScreen(
                                     Text(
                                         text = "${profile.approxDistanceKm} km",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = NeonCyan
+                                        color = MaterialTheme.colorScheme.primary
                                     )
                                 }
                                 Text(
                                     text = lastMsg ?: profile.headline,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = if (unreadCount > 0) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (unreadCount > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontWeight = if (unreadCount > 0) FontWeight.SemiBold else FontWeight.Normal,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
@@ -303,7 +313,7 @@ fun MatchesScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.AutoAwesome,
                                     contentDescription = "Generate AI icebreakers for ${profile.name}",
-                                    tint = NeonCyan
+                                    tint = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
@@ -353,7 +363,7 @@ private fun MatchThreadView(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(CyberVoid)
+            .background(MaterialTheme.colorScheme.background)
             .imePadding()
     ) {
         Surface(
@@ -370,7 +380,7 @@ private fun MatchThreadView(
                     onClick = onBack,
                     modifier = Modifier.testTag("match_thread_back")
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to inbox", tint = NeonCyan)
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to inbox", tint = MaterialTheme.colorScheme.primary)
                 }
                 ProfilePortraitVisual(
                     profile = profile,
@@ -385,13 +395,13 @@ private fun MatchThreadView(
                     Text(
                         text = "${profile.approxDistanceKm} km • Simulated thread",
                         style = MaterialTheme.typography.labelSmall,
-                        color = NeonCyan,
+                        color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
                 IconButton(onClick = onAskIcebreakers, modifier = Modifier.testTag("thread_icebreaker_button")) {
-                    Icon(Icons.Rounded.AutoAwesome, contentDescription = "AI icebreakers", tint = NeonMagenta)
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = "AI icebreakers", tint = MaterialTheme.colorScheme.secondary)
                 }
                 Box {
                     IconButton(onClick = { menuOpen = true }) {
@@ -480,9 +490,9 @@ private fun MatchThreadView(
                     .padding(bottom = 6.dp)
                     .testTag("thread_fresh_icebreakers_chip")
             ) {
-                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(16.dp))
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("AI Icebreakers", color = NeonCyan)
+                Text("AI Icebreakers", color = MaterialTheme.colorScheme.primary)
             }
 
             Surface(

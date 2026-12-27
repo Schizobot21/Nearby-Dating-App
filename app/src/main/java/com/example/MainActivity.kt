@@ -434,6 +434,9 @@ private fun NearbyAppRoot(
                                 userInterests = dataState.userProfile.interestList().toSet(),
                                 activeFilterCount = dataState.activeFilterCount,
                                 glowIntensity = session.glowIntensity,
+                                darkMode = session.darkMode,
+                                isFollowing = { socialState.isFollowing(it) },
+                                onToggleFollow = { id, name, handle -> viewModel.toggleFollow(id, name, handle) },
                                 onLocationPermissionResult = { viewModel.onLocationPermissionResult(it) },
                                 onSavePreferences = { viewModel.savePreferences(it) },
                                 onResetPreferences = { viewModel.resetPreferences() },
@@ -452,6 +455,7 @@ private fun NearbyAppRoot(
                                 selectedProfileId = activeMatchId,
                                 prefillDraft = matchPrefillDraft,
                                 glowIntensity = session.glowIntensity,
+                                darkMode = session.darkMode,
                                 onSelectProfile = { activeMatchId = it },
                                 onMarkThreadRead = { viewModel.markThreadRead(it) },
                                 onConsumePrefill = { matchPrefillDraft = null },
@@ -471,6 +475,7 @@ private fun NearbyAppRoot(
                                 bioPolishState = bioPolishState,
                                 glowIntensity = session.glowIntensity,
                                 darkMode = session.darkMode,
+                                username = activeAccount?.username ?: session.activeUsername,
                                 onSaveProfile = { viewModel.saveUserProfile(it) },
                                 onRequestBioPolish = { viewModel.requestBioPolish(it) },
                                 onDismissBioPolish = { viewModel.dismissBioPolish() },
@@ -480,7 +485,13 @@ private fun NearbyAppRoot(
                                 onDeleteGalleryPhoto = { viewModel.removeGalleryPhoto(it) },
                                 onToggleFollow = { id, name, handle -> viewModel.toggleFollow(id, name, handle) },
                                 onAddCustomInterest = { viewModel.addCustomInterest(it) },
-                                onRemoveCustomInterest = { viewModel.removeCustomInterest(it) }
+                                onRemoveCustomInterest = { viewModel.removeCustomInterest(it) },
+                                onCreatePost = { cap, type, uris -> viewModel.createPulsePost(cap, type, uris) },
+                                onToggleLikePost = { viewModel.toggleLikePost(it) },
+                                onToggleSavePost = { viewModel.toggleSavePost(it) },
+                                onSharePost = { viewModel.incrementShareCount(it) },
+                                onAddPostComment = { id, text -> viewModel.addPostComment(id, text) },
+                                onOpenGoLive = { showGoLiveStudio = true }
                             )
 
                             NearbyDestination.SETTINGS -> SettingsScreen(

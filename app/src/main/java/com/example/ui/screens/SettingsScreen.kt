@@ -67,6 +67,7 @@ import com.example.data.local.MatchInteractionEntity
 import com.example.data.local.UserAccountEntity
 import com.example.data.model.DemoProfile
 import com.example.data.model.NearbyCatalog
+import com.example.ui.components.Cyber3DButton
 import com.example.ui.components.CyberImageBackdrop
 import com.example.ui.theme.CyberMidnight
 import com.example.ui.theme.CyberVoid
@@ -124,7 +125,7 @@ fun SettingsScreen(
         }
         Column(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
-            Text("SETTINGS", style = MaterialTheme.typography.headlineMedium, color = NeonCyan)
+            Text("SETTINGS", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
             Text(
                 text = "Account, appearance, location & safety controls",
                 style = MaterialTheme.typography.labelMedium,
@@ -146,14 +147,14 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Outlined.Person, contentDescription = null, tint = NeonCyan)
+                            Icon(Icons.Outlined.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Text("Account & Security", style = MaterialTheme.typography.titleMedium)
                         }
                         if (activeAccount != null) {
                             Text(
                                 text = "@${activeAccount.username}",
                                 style = MaterialTheme.typography.titleSmall,
-                                color = NeonMagenta
+                                color = MaterialTheme.colorScheme.secondary
                             )
                             Text(
                                 text = "${activeAccount.contactType.replaceFirstChar(Char::uppercase)}: ${activeAccount.contactValue}",
@@ -161,23 +162,35 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             OutlinedButton(
                                 onClick = { showPasswordDialog = true },
-                                modifier = Modifier.weight(1f).testTag("settings_change_password_button")
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("settings_change_password_button")
                             ) {
                                 Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("Password")
                             }
-                            Button(
+                            Cyber3DButton(
                                 onClick = onLogout,
-                                colors = ButtonDefaults.buttonColors(containerColor = NeonMagenta, contentColor = CyberVoid),
-                                modifier = Modifier.weight(1f).testTag("settings_logout_button")
+                                accentColor = NeonMagenta,
+                                secondaryAccent = NeonCyan,
+                                faceColor = NeonMagenta,
+                                glowIntensity = glowIntensity,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_logout_button")
                             ) {
-                                Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = CyberVoid, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Log Out", fontWeight = FontWeight.Bold)
+                                Text("Log Out", color = CyberVoid, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -314,14 +327,19 @@ fun SettingsScreen(
                                 Text(label, style = MaterialTheme.typography.bodySmall)
                             }
                         }
-                        Button(
+                        Cyber3DButton(
                             onClick = onTalkSafetyWithAi,
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary, contentColor = CyberVoid),
-                            modifier = Modifier.fillMaxWidth().testTag("safety_talk_ai_button")
+                            accentColor = MaterialTheme.colorScheme.tertiary,
+                            secondaryAccent = NeonCyan,
+                            faceColor = MaterialTheme.colorScheme.tertiary,
+                            glowIntensity = glowIntensity * 0.8f,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("safety_talk_ai_button")
                         ) {
-                            Icon(Icons.Rounded.Forum, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Forum, contentDescription = null, tint = CyberVoid, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Open AI Coach for Safety Advice", fontWeight = FontWeight.Bold)
+                            Text("Open AI Coach for Safety Advice", color = CyberVoid, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -375,7 +393,7 @@ fun SettingsScreen(
                                         }
                                     }
                                     TextButton(onClick = { onUnblockProfile(profile.id, profile.name) }) {
-                                        Text("Unblock", color = NeonCyan)
+                                        Text("Unblock", color = MaterialTheme.colorScheme.primary)
                                     }
                                 }
                             }
@@ -420,28 +438,28 @@ fun SettingsScreen(
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.45f)),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             text = "Nearby Cyberpunk v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
                             style = MaterialTheme.typography.titleSmall,
-                            color = NeonCyan
+                            color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "18+ verification, local salted-hash accounts, swipe & closest-first grid, Inbox, optional AI Coach, and live CSS profile styling.",
+                            text = "Pulse feed, 15-slot Photo Vault with 3D carousel, Go Live Studio & VODs, Discover swipe & grid with Follow, Inbox, optional AI Coach, Dark/Light mode, 3D neon buttons, and live CSS profile styling.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         OutlinedButton(
                             onClick = onRestartOnboarding,
-                            border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.7f)),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)),
                             modifier = Modifier.fillMaxWidth().testTag("settings_replay_onboarding_button")
                         ) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Re-run 18+ Gate & Setup", color = NeonCyan)
+                            Text("Re-run 18+ Gate & Setup", color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }

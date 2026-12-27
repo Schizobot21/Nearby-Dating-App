@@ -1,5 +1,6 @@
 <resources>
     <string name="app_name">Nearby</string>
+    <string name="nav_pulse">Pulse</string>
     <string name="nav_chat">AI Coach</string>
     <string name="nav_discover">Discover</string>
     <string name="nav_matches">Inbox</string>

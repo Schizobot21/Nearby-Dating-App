@@ -78,125 +78,203 @@ fun GalleryFifteenSlotGrid(
     glowIntensity: Float,
     onPickSlot: (slotIndex: Int) -> Unit,
     onOpenPhoto: (indexInFilled: Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    photoComments: List<PhotoCommentEntity> = emptyList(),
+    showEmptySlots: Boolean = true
 ) {
     val bySlot = remember(photos) { photos.associateBy { it.slotIndex } }
     val filledList = remember(photos) { photos.sortedBy { it.slotIndex } }
+    val commentCounts = remember(photoComments) { photoComments.groupingBy { it.photoId }.eachCount() }
 
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+    val displaySlots: List<Int> = remember(filledList, showEmptySlots) {
+        if (showEmptySlots) (0 until 15).toList() else filledList.map { it.slotIndex }
+    }
+
+    if (displaySlots.isEmpty()) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = modifier.fillMaxWidth()
         ) {
-            Text(
-                text = "Photo Vault (${filledList.size} / 15 slots)",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = "Tap any photo for 3D carousel",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Column(
+                modifier = Modifier.padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.AddAPhoto,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(28.dp)
+                )
+                Text(
+                    text = "No photos added yet",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Tap + Add Photo to start filling your 15-slot gallery.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
+        return
+    }
 
-        // 5 rows x 3 columns = 15 dedicated slots (avoids nested scrolling inside LazyColumn)
-        for (row in 0 until 5) {
+    val rows = (displaySlots.size + 2) / 3
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (row in 0 until rows) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 for (col in 0 until 3) {
-                    val slotIndex = row * 3 + col
-                    val photo = bySlot[slotIndex]
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .aspectRatio(0.85f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .neonGlowBorder(
-                                primaryColor = if (photo != null) NeonCyan.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outlineVariant,
-                                secondaryColor = if (photo != null) NeonMagenta.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant,
-                                cornerRadius = 14.dp,
-                                borderWidth = if (photo != null) 1.5.dp else 1.dp,
-                                glowIntensity = if (photo != null) glowIntensity * 0.45f else 0f
-                            )
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .clickable {
-                                if (photo != null) {
-                                    val idx = filledList.indexOfFirst { it.id == photo.id }.coerceAtLeast(0)
-                                    onOpenPhoto(idx)
-                                } else if (isOwnProfile) {
-                                    onPickSlot(slotIndex)
+                    val pos = row * 3 + col
+                    val slotIndex = displaySlots.getOrNull(pos)
+                    if (slotIndex == null) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    } else {
+                        val photo = bySlot[slotIndex]
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .aspectRatio(0.86f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .neonGlowBorder(
+                                    primaryColor = if (photo != null) NeonCyan.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                                    secondaryColor = if (photo != null) NeonMagenta.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+                                    cornerRadius = 12.dp,
+                                    borderWidth = if (photo != null) 1.25.dp else 1.dp,
+                                    glowIntensity = if (photo != null) glowIntensity * 0.35f else 0f
+                                )
+                                .background(
+                                    if (photo != null) MaterialTheme.colorScheme.surfaceContainerHigh
+                                    else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f)
+                                )
+                                .clickable {
+                                    if (photo != null) {
+                                        val idx = filledList.indexOfFirst { it.id == photo.id }.coerceAtLeast(0)
+                                        onOpenPhoto(idx)
+                                    } else if (isOwnProfile) {
+                                        onPickSlot(slotIndex)
+                                    }
                                 }
-                            }
-                            .testTag("gallery_slot_$slotIndex")
-                    ) {
-                        if (photo != null) {
-                            val model: Any? = photo.uri ?: photo.photoRes
-                            val previewPainter = if (LocalInspectionMode.current && photo.photoRes != null) {
-                                painterResource(photo.photoRes)
-                            } else null
-                            AsyncImage(
-                                model = model,
-                                contentDescription = "Gallery photo ${slotIndex + 1}",
-                                placeholder = previewPainter,
-                                error = previewPainter,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            // Per-photo like pill overlay
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = CyberVoid.copy(alpha = 0.72f),
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(5.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                .testTag("gallery_slot_$slotIndex")
+                        ) {
+                            if (photo != null) {
+                                val model: Any? = photo.uri ?: photo.photoRes
+                                val previewPainter = if (LocalInspectionMode.current && photo.photoRes != null) {
+                                    painterResource(photo.photoRes)
+                                } else null
+                                AsyncImage(
+                                    model = model,
+                                    contentDescription = "Gallery photo ${slotIndex + 1}",
+                                    placeholder = previewPainter,
+                                    error = previewPainter,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                val cCount = commentCounts[photo.id] ?: 0
+                                // Compact social metrics overlay
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = CyberVoid.copy(alpha = 0.74f),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(5.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = if (photo.likedByUser) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
-                                        contentDescription = null,
-                                        tint = if (photo.likedByUser) NeonMagenta else Color.White,
-                                        modifier = Modifier.size(11.dp)
-                                    )
-                                    Text(
-                                        text = "${photo.likeCount}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (photo.likedByUser) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                                                contentDescription = null,
+                                                tint = if (photo.likedByUser) NeonMagenta else Color.White,
+                                                modifier = Modifier.size(10.dp)
+                                            )
+                                            Text(
+                                                text = "${photo.likeCount}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.White
+                                            )
+                                        }
+                                        if (cCount > 0) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.ChatBubbleOutline,
+                                                    contentDescription = null,
+                                                    tint = NeonCyan,
+                                                    modifier = Modifier.size(10.dp)
+                                                )
+                                                Text(
+                                                    text = "$cCount",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color.White
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
-                            }
-                        } else {
-                            Column(
-                                modifier = Modifier.fillMaxSize(),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                if (isOwnProfile) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.AddAPhoto,
-                                        contentDescription = "Add photo to slot ${slotIndex + 1}",
-                                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Spacer(Modifier.height(3.dp))
-                                    Text(
-                                        text = "#${slotIndex + 1}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                } else {
+                                // Tiny slot badge top-right
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = CyberVoid.copy(alpha = 0.62f),
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(4.dp)
+                                ) {
                                     Text(
                                         text = "${slotIndex + 1}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.outline
+                                        color = Color.White.copy(alpha = 0.85f),
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                     )
+                                }
+                            } else {
+                                Column(
+                                    modifier = Modifier.fillMaxSize(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    if (isOwnProfile) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.AddAPhoto,
+                                                    contentDescription = "Add photo to slot ${slotIndex + 1}",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            text = "Slot ${slotIndex + 1}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    } else {
+                                        Text(
+                                            text = "${slotIndex + 1}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.outline
+                                        )
+                                    }
                                 }
                             }
                         }
