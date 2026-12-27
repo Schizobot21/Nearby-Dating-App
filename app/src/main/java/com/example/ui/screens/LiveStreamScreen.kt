@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.CallEnd
+import androidx.compose.material.icons.rounded.Cameraswitch
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Mic
@@ -42,14 +43,17 @@ import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.VideocamOff
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -71,12 +75,16 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.data.local.LiveChatMessageEntity
 import com.example.data.local.LiveStreamEntity
 import com.example.ui.components.Cyber3DButton
 import com.example.ui.components.Cyber3DIconButton
 import com.example.ui.components.CyberImageBackdrop
+import com.example.ui.components.LiveCameraPreview
 import com.example.ui.theme.CyberVoid
 import com.example.ui.theme.LaserCrimson
 import com.example.ui.theme.NeonCyan
@@ -88,8 +96,9 @@ import kotlin.math.roundToInt
 private data class FloatingReaction(val id: Long, val emoji: String, val xPercent: Float)
 
 /**
- * Full-screen Go Live setup + broadcast studio with optional CAMERA/RECORD_AUDIO runtime permissions,
- * live viewer count, real-time chat, emoji reaction bursts, and End Stream -> saves VOD.
+ * Full-screen Go Live setup + broadcast studio with real CameraX live camera preview,
+ * front/back camera switching, CAMERA/RECORD_AUDIO runtime permissions, live viewer count,
+ * real-time chat, emoji reaction bursts, and End Stream -> saves VOD.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -106,6 +115,7 @@ fun GoLiveStudioScreen(
 ) {
     BackHandler { onClose() }
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     var hasCamera by remember {
         mutableStateOf(
@@ -119,110 +129,252 @@ fun GoLiveStudioScreen(
     }
     var camEnabled by remember { mutableStateOf(true) }
     var micEnabled by remember { mutableStateOf(true) }
+    var useFrontCamera by remember { mutableStateOf(true) }
+    var cameraError by remember { mutableStateOf<String?>(null) }
     var title by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("Chill Chat") }
     var permissionsAsked by remember { mutableStateOf(false) }
 
+    // Re-check permissions if user returns from system app settings
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasCamera = ContextCompat.checkSelfPermission(
+                    context, Manifest.permission.CAMERA
+                ) == PackageManager.PERMISSION_GRANTED
+                hasMic = ContextCompat.checkSelfPermission(
+                    context, Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+                if (hasCamera) cameraError = null
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
-        hasCamera = results[Manifest.permission.CAMERA] == true
-        hasMic = results[Manifest.permission.RECORD_AUDIO] == true
+        hasCamera = results[Manifest.permission.CAMERA] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        hasMic = results[Manifest.permission.RECORD_AUDIO] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         permissionsAsked = true
+        if (hasCamera) cameraError = null
+    }
+
+    fun requestMediaPermissions() {
+        permissionLauncher.launch(
+            arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+        )
+    }
+
+    // Prompt once on entering the studio so the camera feed lights up right away
+    LaunchedEffect(Unit) {
+        if (!hasCamera && !permissionsAsked) {
+            permissionsAsked = true
+            requestMediaPermissions()
+        }
     }
 
     if (activeStream == null) {
-        // Pre-Broadcast Setup Screen
-        Box(modifier = modifier.fillMaxSize()) {
-            CyberImageBackdrop(imageRes = R.drawable.img_cyber_corridor, scrimAlpha = 0.72f)
+        // Pre-Broadcast Setup Screen with live full-bleed camera preview behind controls
+        Box(modifier = modifier.fillMaxSize().imePadding()) {
+            if (hasCamera && camEnabled && cameraError == null) {
+                LiveCameraPreview(
+                    useFrontCamera = useFrontCamera,
+                    onCameraError = { msg -> cameraError = msg },
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                CyberImageBackdrop(imageRes = R.drawable.img_cyber_corridor, scrimAlpha = 0.72f)
+            }
+
+            // Readability gradient over camera feed
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                CyberVoid.copy(alpha = 0.72f),
+                                CyberVoid.copy(alpha = 0.18f),
+                                CyberVoid.copy(alpha = 0.88f)
+                            )
+                        )
+                    )
+            )
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("GO LIVE STUDIO", style = MaterialTheme.typography.headlineSmall, color = LaserCrimson)
-                    IconButton(onClick = onClose, modifier = Modifier.testTag("go_live_close")) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close studio", tint = Color.White)
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f),
-                    border = BorderStroke(1.5.dp, if (hasCamera && hasMic) NeonCyan else LaserCrimson.copy(alpha = 0.6f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column {
+                        Text("GO LIVE STUDIO", style = MaterialTheme.typography.headlineSmall, color = LaserCrimson)
                         Text(
-                            text = if (hasCamera && hasMic) "Camera & mic ready" else "Enable camera & mic (optional preview)",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Text(
-                            text = if (hasCamera && hasMic) {
-                                "Simulated broadcast mode — real-time viewer count, live chat, reactions, and VOD replay saving are active."
-                            } else {
-                                "Grant camera & microphone access to mirror a real broadcast setup. You can also test live studio in audio/demo mode."
+                            text = when {
+                                hasCamera && camEnabled && cameraError == null -> if (useFrontCamera) "Front camera live preview" else "Back camera live preview"
+                                cameraError != null -> cameraError.orEmpty()
+                                hasCamera && !camEnabled -> "Camera paused"
+                                else -> "Camera permission needed for live video"
                             },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (hasCamera && camEnabled && cameraError == null) NeonCyan else Color.White.copy(alpha = 0.82f)
                         )
-                        if (!hasCamera || !hasMic) {
-                            OutlinedButton(
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (hasCamera) {
+                            Cyber3DIconButton(
                                 onClick = {
-                                    permissionLauncher.launch(
-                                        arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
-                                    )
+                                    cameraError = null
+                                    useFrontCamera = !useFrontCamera
                                 },
-                                modifier = Modifier.testTag("go_live_permissions_button")
+                                accentColor = NeonCyan,
+                                containerColor = CyberVoid.copy(alpha = 0.75f),
+                                glowIntensity = glowIntensity * 0.5f,
+                                modifier = Modifier.testTag("go_live_flip_camera")
                             ) {
-                                Icon(Icons.Rounded.Videocam, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (permissionsAsked) "Retry Permissions" else "Grant Camera & Mic")
+                                Icon(Icons.Rounded.Cameraswitch, contentDescription = "Switch camera", tint = NeonCyan)
+                            }
+                        }
+                        IconButton(onClick = onClose, modifier = Modifier.testTag("go_live_close")) {
+                            Surface(shape = CircleShape, color = CyberVoid.copy(alpha = 0.7f), modifier = Modifier.size(36.dp)) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Close studio", tint = Color.White)
+                                }
                             }
                         }
                     }
                 }
 
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { if (it.length <= 70) title = it },
-                    label = { Text("Stream title") },
-                    placeholder = { Text("Late-night neon chat & Q&A") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("go_live_title_input")
-                )
-
-                Text("Category", style = MaterialTheme.typography.titleSmall, color = NeonCyan)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Chill Chat", "Music", "Gaming", "Q&A", "Studio Hang").forEach { opt ->
-                        FilterChip(
-                            selected = category == opt,
-                            onClick = { category = opt },
-                            label = { Text(opt) }
-                        )
+                // Only show permission prompt card when camera isn't live yet
+                if (!hasCamera || !hasMic || cameraError != null) {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = CyberVoid.copy(alpha = 0.82f),
+                        border = BorderStroke(1.5.dp, LaserCrimson.copy(alpha = 0.7f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = when {
+                                    cameraError != null -> "Camera preview unavailable"
+                                    !hasCamera -> "Turn on your camera"
+                                    else -> "Enable microphone"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Color.White
+                            )
+                            Text(
+                                text = cameraError ?: "Allow camera and microphone access to show your real video feed during the broadcast.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.8f)
+                            )
+                            if (!hasCamera || !hasMic) {
+                                OutlinedButton(
+                                    onClick = { requestMediaPermissions() },
+                                    border = BorderStroke(1.dp, NeonCyan),
+                                    modifier = Modifier.testTag("go_live_permissions_button")
+                                ) {
+                                    Icon(Icons.Rounded.Videocam, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Allow Camera & Mic", color = NeonCyan)
+                                }
+                            }
+                        }
                     }
                 }
 
                 Spacer(Modifier.weight(1f))
 
-                Cyber3DButton(
-                    onClick = { onStartBroadcast(title, category) },
-                    accentColor = LaserCrimson,
-                    secondaryAccent = NeonMagenta,
-                    faceColor = LaserCrimson,
-                    lipColor = Color(0xFF8C0D2E),
-                    glowIntensity = glowIntensity,
-                    modifier = Modifier.fillMaxWidth().testTag("start_broadcast_button")
+                // Quick preview controls over bottom panel
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = CyberVoid.copy(alpha = 0.78f),
+                    border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Rounded.Sensors, contentDescription = null, tint = Color.White)
-                    Spacer(Modifier.width(8.dp))
-                    Text("START LIVE STREAM", color = Color.White, fontWeight = FontWeight.Bold)
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = title,
+                            onValueChange = { if (it.length <= 70) title = it },
+                            label = { Text("Stream title", color = Color.White.copy(alpha = 0.8f)) },
+                            placeholder = { Text("Late-night neon chat & Q&A", color = Color.White.copy(alpha = 0.5f)) },
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                                focusedBorderColor = NeonCyan,
+                                unfocusedBorderColor = NeonCyan.copy(alpha = 0.45f)
+                            ),
+                            modifier = Modifier.fillMaxWidth().testTag("go_live_title_input")
+                        )
+
+                        Text("Category", style = MaterialTheme.typography.labelLarge, color = NeonCyan)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("Chill Chat", "Music", "Gaming", "Q&A", "Studio Hang").forEach { opt ->
+                                FilterChip(
+                                    selected = category == opt,
+                                    onClick = { category = opt },
+                                    label = { Text(opt) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = NeonMagenta.copy(alpha = 0.25f),
+                                        selectedLabelColor = NeonMagenta,
+                                        labelColor = Color.White
+                                    )
+                                )
+                            }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (hasCamera) {
+                                Cyber3DIconButton(
+                                    onClick = { camEnabled = !camEnabled },
+                                    accentColor = if (camEnabled) NeonCyan else LaserCrimson,
+                                    containerColor = CyberVoid.copy(alpha = 0.8f),
+                                    glowIntensity = glowIntensity * 0.45f
+                                ) {
+                                    Icon(
+                                        if (camEnabled) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff,
+                                        contentDescription = "Toggle camera preview",
+                                        tint = if (camEnabled) NeonCyan else LaserCrimson
+                                    )
+                                }
+                            }
+                            Cyber3DIconButton(
+                                onClick = { micEnabled = !micEnabled },
+                                accentColor = if (micEnabled && hasMic) NeonCyan else LaserCrimson,
+                                containerColor = CyberVoid.copy(alpha = 0.8f),
+                                glowIntensity = glowIntensity * 0.45f
+                            ) {
+                                Icon(
+                                    if (micEnabled && hasMic) Icons.Rounded.Mic else Icons.Rounded.MicOff,
+                                    contentDescription = "Toggle microphone",
+                                    tint = if (micEnabled && hasMic) NeonCyan else LaserCrimson
+                                )
+                            }
+                            Cyber3DButton(
+                                onClick = { onStartBroadcast(title, category) },
+                                accentColor = LaserCrimson,
+                                secondaryAccent = NeonMagenta,
+                                faceColor = LaserCrimson,
+                                lipColor = Color(0xFF8C0D2E),
+                                glowIntensity = glowIntensity,
+                                modifier = Modifier.weight(1f).testTag("start_broadcast_button")
+                            ) {
+                                Icon(Icons.Rounded.Sensors, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("GO LIVE", color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -232,11 +384,20 @@ fun GoLiveStudioScreen(
             isHost = true,
             isFollowing = false,
             chatMessages = chatMessages,
+            hasCameraPermission = hasCamera,
             camEnabled = camEnabled,
             micEnabled = micEnabled,
+            useFrontCamera = useFrontCamera,
+            cameraError = cameraError,
             glowIntensity = glowIntensity,
             onToggleCam = { camEnabled = !camEnabled },
             onToggleMic = { micEnabled = !micEnabled },
+            onFlipCamera = {
+                cameraError = null
+                useFrontCamera = !useFrontCamera
+            },
+            onCameraError = { cameraError = it },
+            onRequestPermissions = { requestMediaPermissions() },
             onToggleFollow = {},
             onSendChat = { onSendChat(activeStream.id, it) },
             onTick = { sendChat -> onTickStream(activeStream.id, sendChat) },
@@ -250,8 +411,8 @@ fun GoLiveStudioScreen(
 }
 
 /**
- * Watch Live Viewer + Host Live Room with real-time viewer count, live chat,
- * floating emoji reactions, direct Follow button, and End Stream VOD save.
+ * Watch Live Viewer + Host Live Room with real CameraX feed for hosts, front/back switch,
+ * real-time viewer count, live chat, floating emoji reactions, direct Follow button, and End Stream VOD save.
  */
 @Composable
 fun LiveRoomView(
@@ -259,11 +420,17 @@ fun LiveRoomView(
     isHost: Boolean,
     isFollowing: Boolean,
     chatMessages: List<LiveChatMessageEntity>,
+    hasCameraPermission: Boolean = false,
     camEnabled: Boolean = true,
     micEnabled: Boolean = true,
+    useFrontCamera: Boolean = true,
+    cameraError: String? = null,
     glowIntensity: Float,
     onToggleCam: () -> Unit = {},
     onToggleMic: () -> Unit = {},
+    onFlipCamera: () -> Unit = {},
+    onCameraError: (String) -> Unit = {},
+    onRequestPermissions: () -> Unit = {},
     onToggleFollow: () -> Unit,
     onSendChat: (String) -> Unit,
     onTick: (sendSimulatedChat: Boolean) -> Unit,
@@ -302,17 +469,25 @@ fun LiveRoomView(
     }
 
     Box(modifier = modifier.fillMaxSize().imePadding()) {
-        CyberImageBackdrop(
-            imageRes = if (isHost) R.drawable.img_cyber_cube else R.drawable.img_cyber_corridor,
-            scrimAlpha = if (camEnabled) 0.42f else 0.90f
-        )
+        if (isHost && hasCameraPermission && camEnabled && cameraError == null) {
+            LiveCameraPreview(
+                useFrontCamera = useFrontCamera,
+                onCameraError = onCameraError,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            CyberImageBackdrop(
+                imageRes = if (isHost) R.drawable.img_cyber_cube else R.drawable.img_cyber_corridor,
+                scrimAlpha = if (camEnabled) 0.42f else 0.90f
+            )
+        }
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        listOf(CyberVoid.copy(alpha = 0.7f), Color.Transparent, CyberVoid.copy(alpha = 0.92f))
+                        listOf(CyberVoid.copy(alpha = 0.72f), Color.Transparent, CyberVoid.copy(alpha = 0.92f))
                     )
                 )
         )
@@ -331,7 +506,7 @@ fun LiveRoomView(
             ) {
                 Surface(shape = RoundedCornerShape(8.dp), color = LaserCrimson) {
                     Text(
-                        text = if (isHost) "HOSTING" else "LIVE",
+                        text = if (isHost) "LIVE" else "LIVE",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
@@ -391,7 +566,12 @@ fun LiveRoomView(
             Spacer(Modifier.height(10.dp))
             Text(stream.title, style = MaterialTheme.typography.titleMedium, color = Color.White)
             Text(
-                text = "${stream.hostName} ${stream.hostHandle} • ${stream.category} • Simulated live room",
+                text = buildString {
+                    append("${stream.hostName} ${stream.hostHandle} • ${stream.category}")
+                    if (isHost && hasCameraPermission && camEnabled && cameraError == null) {
+                        append(if (useFrontCamera) " • Front Cam" else " • Back Cam")
+                    }
+                },
                 style = MaterialTheme.typography.labelSmall,
                 color = NeonCyan
             )
@@ -400,34 +580,60 @@ fun LiveRoomView(
 
             if (isHost) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(bottom = 10.dp)
                 ) {
-                    Cyber3DIconButton(
-                        onClick = onToggleCam,
-                        accentColor = if (camEnabled) NeonCyan else LaserCrimson,
-                        glowIntensity = glowIntensity * 0.5f
-                    ) {
-                        Icon(if (camEnabled) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff, contentDescription = "Toggle camera", tint = if (camEnabled) NeonCyan else LaserCrimson)
+                    if (hasCameraPermission) {
+                        Cyber3DIconButton(
+                            onClick = onToggleCam,
+                            accentColor = if (camEnabled) NeonCyan else LaserCrimson,
+                            containerColor = CyberVoid.copy(alpha = 0.8f),
+                            glowIntensity = glowIntensity * 0.5f,
+                            modifier = Modifier.testTag("live_toggle_cam")
+                        ) {
+                            Icon(if (camEnabled) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff, contentDescription = "Toggle camera", tint = if (camEnabled) NeonCyan else LaserCrimson)
+                        }
+                        Cyber3DIconButton(
+                            onClick = onFlipCamera,
+                            accentColor = NeonCyan,
+                            containerColor = CyberVoid.copy(alpha = 0.8f),
+                            glowIntensity = glowIntensity * 0.5f,
+                            modifier = Modifier.testTag("live_flip_camera")
+                        ) {
+                            Icon(Icons.Rounded.Cameraswitch, contentDescription = "Switch front or back camera", tint = NeonCyan)
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = onRequestPermissions,
+                            border = BorderStroke(1.dp, NeonCyan),
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.Videocam, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Enable Cam", color = NeonCyan)
+                        }
                     }
                     Cyber3DIconButton(
                         onClick = onToggleMic,
                         accentColor = if (micEnabled) NeonCyan else LaserCrimson,
-                        glowIntensity = glowIntensity * 0.5f
+                        containerColor = CyberVoid.copy(alpha = 0.8f),
+                        glowIntensity = glowIntensity * 0.5f,
+                        modifier = Modifier.testTag("live_toggle_mic")
                     ) {
                         Icon(if (micEnabled) Icons.Rounded.Mic else Icons.Rounded.MicOff, contentDescription = "Toggle microphone", tint = if (micEnabled) NeonCyan else LaserCrimson)
                     }
+                    Spacer(Modifier.weight(1f))
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = CyberVoid.copy(alpha = 0.72f),
-                        border = BorderStroke(1.dp, NeonMagenta.copy(alpha = 0.5f)),
-                        modifier = Modifier.align(Alignment.CenterVertically)
+                        border = BorderStroke(1.dp, NeonMagenta.copy(alpha = 0.5f))
                     ) {
                         Text(
-                            text = "Tap red phone to End & Save VOD",
+                            text = "End & Save VOD →",
                             style = MaterialTheme.typography.labelSmall,
                             color = NeonMagenta,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                         )
                     }
                 }
@@ -480,6 +686,12 @@ fun LiveRoomView(
                     onValueChange = { draft = it },
                     placeholder = { Text("Say something live…", color = Color.White.copy(alpha = 0.7f)) },
                     singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedBorderColor = NeonCyan,
+                        unfocusedBorderColor = NeonCyan.copy(alpha = 0.45f)
+                    ),
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(14.dp))
