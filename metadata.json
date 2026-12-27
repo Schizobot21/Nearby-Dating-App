@@ -1,0 +1,6 @@
+{
+  "name": "Nearby",
+  "description": "A cyberpunk 18+ social and dating app featuring the Pulse feed, live streaming with chat and VOD replays, 15-slot photo vault with 3D carousel comments, follow graph, custom interests, Inbox, optional AI coach, live CSS styling, and dark/light themes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

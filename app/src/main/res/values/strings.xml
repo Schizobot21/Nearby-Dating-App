@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">Nearby</string>
+    <string name="nav_chat">AI Coach</string>
+    <string name="nav_discover">Discover</string>
+    <string name="nav_matches">Inbox</string>
+    <string name="nav_profile">Profile</string>
+    <string name="nav_settings">Settings</string>
+    <string name="simulated_demo_banner">Simulated demo profiles — no live user data</string>
+    <string name="enable_location_cta">Enable approximate location</string>
+    <string name="location_privacy_note">Nearby only uses coarse foreground location for approximate distance bands. Exact coordinates are never stored or shared.</string>
+    <string name="safety_center_title">Safety Center</string>
+    <string name="chat_input_placeholder">Ask Nearby anything about dating…</string>
+    <string name="send_message">Send message</string>
+</resources>
